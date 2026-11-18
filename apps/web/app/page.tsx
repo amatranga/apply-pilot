@@ -29,6 +29,19 @@ type FilterEvaluation = {
   unknowns: Array<{ code: string; message: string }>;
 };
 
+type MatchResult = {
+  score: number;
+  factors: Array<{
+    code: string;
+    points: number;
+    maximum: number;
+    explanation: string;
+  }>;
+  matchedSkills: string[];
+  missingSkills: string[];
+  warnings: string[];
+};
+
 type Job = {
   id: string;
   title: string;
@@ -40,6 +53,7 @@ type Job = {
   salaryMinUsd: number | null;
   salaryMaxUsd: number | null;
   evaluation: FilterEvaluation | null;
+  match: MatchResult | null;
 };
 
 export default function Home() {
@@ -287,6 +301,12 @@ export default function Home() {
               <strong>{job.title}</strong>— {job.company}(
               {job.location ?? 'Location unspecified'})
               {job.postedAt && `— ${new Date(job.postedAt).toLocaleString()}`}
+              {job.match && job.evaluation?.eligible !== false && (
+                <span>
+                  {' '}
+                  — <strong>Match: {job.match.score}/100</strong>
+                </span>
+              )}
               {' — '}
               {job.employmentType === 'UNKNOWN'
                 ? 'Employment unspecified'
@@ -305,6 +325,32 @@ export default function Home() {
                     <p key={unknown.code}>Unverified: {unknown.message}</p>
                   ))}
                 </div>
+              )}
+              {job.match && (
+                <details>
+                  <summary>Match breakdown ({job.match.score}/100)</summary>
+                  <ul>
+                    {job.match.factors.map((factor) => (
+                      <li key={factor.code}>
+                        {factor.code.replaceAll('_', ' ')}: {factor.points}/
+                        {factor.maximum} — {factor.explanation}
+                      </li>
+                    ))}
+                  </ul>
+                  {job.match.matchedSkills.length > 0 && (
+                    <p>
+                      Skills mentioned: {job.match.matchedSkills.join(', ')}
+                    </p>
+                  )}
+                  {job.match.missingSkills.length > 0 && (
+                    <p>
+                      Skills not mentioned: {job.match.missingSkills.join(', ')}
+                    </p>
+                  )}
+                  {job.match.warnings.map((warning) => (
+                    <p key={warning}>Unverified: {warning}</p>
+                  ))}
+                </details>
               )}
               {job.canonicalApplyUrl && (
                 <a

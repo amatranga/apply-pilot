@@ -1,4 +1,7 @@
 import { z } from 'zod';
+
+export type WorkplaceType = 'REMOTE' | 'HYBRID' | 'ONSITE' | 'UNKNOWN';
+export type EmploymentType = 'FULL_TIME' | 'CONTRACT' | 'PART_TIME' | 'UNKNOWN';
 export const SearchQuerySchema = z.object({
   keywords: z.string().trim().min(2).max(150),
   country: z.string().length(2).default('us'),
@@ -14,8 +17,8 @@ export type NormalizedJob = {
   company: string;
   description: string | null;
   location: string | null;
-  workplaceType: 'REMOTE' | 'HYBRID' | 'ONSITE' | 'UNKNOWN';
-  employmentType: 'FULL_TIME' | 'CONTRACT' | 'PART_TIME' | 'UNKNOWN';
+  workplaceType: WorkplaceType;
+  employmentType: EmploymentType;
   salaryMinUsd: number | null;
   salaryMaxUsd: number | null;
   postedAt: Date | null;

@@ -1,13 +1,9 @@
-/** Pure, conservative eligibility filtering. No database or provider dependencies. */
-export type WorkplaceType = 'REMOTE' | 'HYBRID' | 'ONSITE' | 'UNKNOWN';
-export type EmploymentType = 'FULL_TIME' | 'CONTRACT' | 'PART_TIME' | 'UNKNOWN';
+import { WorkplaceType, EmploymentType } from '@applypilot/database';
 
 export type FilterableJob = {
   company: string;
   workplaceType: WorkplaceType;
-  /** Not yet stored on JobPosting in v0.3. */
   employmentType?: EmploymentType | null;
-  /** Annual base salary in USD, if reliably normalized. */
   salaryMaxUsd?: number | null;
 };
 

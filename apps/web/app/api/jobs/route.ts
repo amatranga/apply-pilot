@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { prisma } from '@applypilot/database';
 import { authorized } from '../_lib/auth';
 import { CandidateProfileInputSchema } from '../_lib/candidate-profile';
-import { filterJob } from '@applypilot/discovery';
+import { filterJob, matchJob } from '@applypilot/discovery';
 
 export async function GET(request: Request) {
   if (!authorized(request))
@@ -45,12 +45,23 @@ export async function GET(request: Request) {
       { status: 500 }
     );
   }
-  const preferences = profile?.success ? profile.data.preferences : null;
+  const evaluated = jobs.map((job) => ({
+    ...job,
+    evaluation: candidate ? filterJob(job, candidate.preferences) : null,
+    match: candidate ? matchJob(job, candidate) : null,
+  }));
+
+  evaluated.sort((a, b) => {
+    const eligibleA = a.evaluation?.eligible !== false;
+    const eligibleB = b.evaluation?.eligible !== false;
+    if (eligibleA !== eligibleB) return eligibleA ? -1 : 1;
+    const scoreDiff = (b.match?.score ?? 0) - (a.match?.score ?? 0);
+    if (scoreDiff !== 0) return scoreDiff;
+    return (b.postedAt?.getTime() ?? 0) - (a.postedAt?.getTime() ?? 0);
+  });
+
   return NextResponse.json({
-    profileConfigured: preferences !== null,
-    jobs: jobs.map((job) => ({
-      ...job,
-      evaluation: preferences ? filterJob(job, preferences) : null,
-    })),
+    profileConfigured: candidate !== null,
+    jobs: evaluated,
   });
 }
