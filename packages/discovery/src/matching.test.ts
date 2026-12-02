@@ -98,14 +98,11 @@ describe('matchJob', () => {
       }
     );
 
-    expect(result.matchedSkills).toEqual([
-      'React',
-      'TypeScript',
-      'MongoDB',
-    ]);
+    expect(result.matchedSkills).toEqual(['React', 'TypeScript', 'MongoDB']);
 
     expect(
-      result.factors.find(factor => factor.code === 'SECONDARY_SKILLS')?.points
+      result.factors.find((factor) => factor.code === 'SECONDARY_SKILLS')
+        ?.points
     ).toBe(10);
   });
   it('matches skills with periods between alphanumeric characters', () => {
@@ -128,14 +125,11 @@ describe('matchJob', () => {
       }
     );
 
-    expect(result.matchedSkills).toEqual([
-      'React',
-      'MongoDB',
-      'Node.js'
-    ]);
+    expect(result.matchedSkills).toEqual(['React', 'MongoDB', 'Node.js']);
 
     expect(
-      result.factors.find(factor => factor.code === 'SECONDARY_SKILLS')?.points
+      result.factors.find((factor) => factor.code === 'SECONDARY_SKILLS')
+        ?.points
     ).toBe(10);
   });
 });

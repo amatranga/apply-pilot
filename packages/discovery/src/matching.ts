@@ -137,7 +137,8 @@ export function matchJob(
     warnings.push('No candidate skills configured.');
 
   const required = requiredExperience(description);
-  const experienceApplicable = profile.yearsOfExperience !== null && required !== null;
+  const experienceApplicable =
+    profile.yearsOfExperience !== null && required !== null;
   let experiencePoints = 0;
   let experienceExplanation = 'Experience requirement not explicitly stated.';
 
@@ -174,9 +175,7 @@ export function matchJob(
   });
   if (!industries.length) warnings.push('Preferred industries not configured.');
 
-  const applicableFactors = factors.filter(
-    (factor) => factor.applicable
-  );
+  const applicableFactors = factors.filter((factor) => factor.applicable);
 
   const earned = applicableFactors.reduce(
     (sum, factor) => sum + factor.points,
@@ -188,9 +187,7 @@ export function matchJob(
     0
   );
 
-  const score = possible > 0
-    ? Math.round((earned / possible) * 100)
-    : 0;
+  const score = possible > 0 ? Math.round((earned / possible) * 100) : 0;
 
   return {
     score,

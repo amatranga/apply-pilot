@@ -68,6 +68,7 @@ model JobPosting {
   lastSeenAt DateTime @default(now())
   canonicalApplyUrl String?
   sources JobSourceRecord[]
+  evaluations JobEvaluation[]
   @@index([postedAt])
 }
 model JobSourceRecord {
@@ -95,4 +96,24 @@ model CandidateProfile {
   preferences       Json
   createdAt         DateTime @default(now())
   updatedAt         DateTime @default(now()) @updatedAt
+  evaluations       JobEvaluation[]
+}
+
+model JobEvaluation {
+  id               String @id @default(cuid())
+  jobPostingId     String
+  profileId        String
+  eligible         Boolean
+  score            Int
+  evidenceCoverage Int
+  evaluation       Json
+  match            Json
+  evaluatorVersion String
+  inputHash        String
+  evaluatedAt      DateTime @default(now())
+  jobPosting       JobPosting @relation(fields: [jobPostingId], references: [id], onDelete: Cascade)
+  profile          CandidateProfile @relation(fields: [profileId], references: [id], onDelete: Cascade)
+
+  @@unique([jobPostingId, profileId])
+  @@index([profileId, eligible, score])
 }

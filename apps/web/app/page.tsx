@@ -54,6 +54,7 @@ type Job = {
   salaryMaxUsd: number | null;
   evaluation: FilterEvaluation | null;
   match: MatchResult | null;
+  evidenceCoverage: number | null;
 };
 
 export default function Home() {
@@ -329,6 +330,9 @@ export default function Home() {
               {job.match && (
                 <details>
                   <summary>Match breakdown ({job.match.score}/100)</summary>
+                  {job.evidenceCoverage != null && (
+                    <p>Applicable scoring weight: {job.evidenceCoverage}%</p>
+                  )}
                   <ul>
                     {job.match.factors.map((factor) => (
                       <li key={factor.code}>

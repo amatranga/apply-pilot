@@ -84,9 +84,16 @@ export class JSearchAdapter implements JobSourceAdapter {
       const params = new URLSearchParams({
         query: query.keywords,
         country: query.country,
-        date_posted: query.postedWithinHours <= 72 ? '3days' : 'week',
+        date_posted:
+          query.postedWithinHours <= 24
+            ? 'today'
+            : query.postedWithinHours <= 72
+              ? '3days'
+              : query.postedWithinHours <= 168
+                ? 'week'
+                : 'month',
         page: String(page),
-        num_pages: '1',
+        num_pages: String(query.maxPages ?? 1),
       });
       if (query.remoteOnly) params.set('work_from_home', 'true');
       const response = await fetch(

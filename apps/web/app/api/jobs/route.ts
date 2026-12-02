@@ -2,7 +2,9 @@ import { NextResponse } from 'next/server';
 import { prisma } from '@applypilot/database';
 import { authorized } from '../_lib/auth';
 import { CandidateProfileInputSchema } from '../_lib/candidate-profile';
-import { filterJob, matchJob } from '@applypilot/discovery';
+import { evaluateJobs } from '../_lib/job-evaluation';
+
+export const runtime = 'nodejs';
 
 export async function GET(request: Request) {
   if (!authorized(request))
@@ -19,7 +21,6 @@ export async function GET(request: Request) {
       postedAt: { gte: new Date(Date.now() - hours * 3_600_000) },
     },
     orderBy: { postedAt: 'desc' },
-    take: 100,
   });
 
   const savedProfile = await prisma.candidateProfile.findUnique({
@@ -33,9 +34,11 @@ export async function GET(request: Request) {
       preferences: true,
     },
   });
+
   const profile = savedProfile
     ? CandidateProfileInputSchema.safeParse(savedProfile)
     : null;
+
   if (profile && !profile.success) {
     return NextResponse.json(
       {
@@ -45,23 +48,32 @@ export async function GET(request: Request) {
       { status: 500 }
     );
   }
-  const evaluated = jobs.map((job) => ({
-    ...job,
-    evaluation: candidate ? filterJob(job, candidate.preferences) : null,
-    match: candidate ? matchJob(job, candidate) : null,
-  }));
+
+  const candidate = profile?.success ? profile.data : null;
+
+  const evaluated = candidate
+    ? await evaluateJobs(jobs, 'primary', candidate)
+    : jobs.map((job) => ({
+        ...job,
+        evaluation: null,
+        match: null,
+        evidenceCoverage: null,
+      }));
 
   evaluated.sort((a, b) => {
     const eligibleA = a.evaluation?.eligible !== false;
     const eligibleB = b.evaluation?.eligible !== false;
+
     if (eligibleA !== eligibleB) return eligibleA ? -1 : 1;
+
     const scoreDiff = (b.match?.score ?? 0) - (a.match?.score ?? 0);
     if (scoreDiff !== 0) return scoreDiff;
+
     return (b.postedAt?.getTime() ?? 0) - (a.postedAt?.getTime() ?? 0);
   });
 
   return NextResponse.json({
     profileConfigured: candidate !== null,
-    jobs: evaluated,
+    jobs: evaluated.slice(0, 100),
   });
 }
