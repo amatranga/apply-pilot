@@ -1,6 +1,10 @@
 import { Worker } from 'bullmq';
 import IORedis from 'ioredis';
-import { JSearchAdapter, executeDiscovery } from '@applypilot/discovery';
+import {
+  JSearchAdapter,
+  executeDiscovery,
+  reconcileEvaluations,
+} from '@applypilot/discovery';
 import { prisma } from '@applypilot/database';
 import { Queue } from 'bullmq';
 
@@ -12,10 +16,59 @@ const key = process.env.JSEARCH_KEY ?? process.env.RAPIDAPI_KEY;
 if (!key) throw new Error('JSEARCH_KEY is required');
 
 const adapter = new JSearchAdapter(key);
+const evaluationQueue = new Queue('evaluation', { connection: redis });
+const evaluationWorker = new Worker(
+  'evaluation',
+  async () => {
+    await reconcileEvaluations();
+  },
+  { connection: redis, concurrency: 1 }
+);
+evaluationWorker.on('failed', (job, error) =>
+  console.error('Evaluation failed', job?.id, error)
+);
+async function enqueueEvaluation() {
+  await evaluationQueue.add(
+    'reconcile',
+    {},
+    {
+      attempts: 3,
+      backoff: { type: 'exponential', delay: 1000 },
+      removeOnComplete: 100,
+      removeOnFail: 100,
+    }
+  );
+}
+// A repeatable reconciliation repairs missed enqueue events and stale snapshots.
+async function initializeEvaluation() {
+  await evaluationQueue.upsertJobScheduler(
+    'evaluation-reconciliation',
+    { every: 60_000 },
+    {
+      name: 'reconcile',
+      data: {},
+      opts: {
+        attempts: 3,
+        backoff: { type: 'exponential', delay: 1000 },
+        removeOnComplete: 100,
+        removeOnFail: 100,
+      },
+    }
+  );
+  await enqueueEvaluation();
+}
+void initializeEvaluation().catch((error) =>
+  console.error('Evaluation initialization failed', error)
+);
 const worker = new Worker(
   'discovery',
   async (job) => {
     await executeDiscovery(job.data.runId as string, adapter);
+    try {
+      await enqueueEvaluation();
+    } catch (error) {
+      console.error('Discovery completed; evaluation enqueue failed', error);
+    }
   },
   { connection: redis, concurrency: 2 }
 );
@@ -23,11 +76,6 @@ const worker = new Worker(
 worker.on('failed', (job, error) =>
   console.error('Discovery failed', job?.id, error)
 );
-process.on('SIGTERM', async () => {
-  await worker.close();
-  await redis.quit();
-});
-
 // Polling scheduler. Disabled unless explicitly enabled, to avoid unexpected API costs.
 const scheduleQueue = new Queue('discovery', { connection: redis });
 let scheduling = false;
@@ -100,11 +148,20 @@ const schedulerTimer =
 
 if (schedulerTimer) void scheduleDueSearches();
 
-process.on('SIGINT', async () => {
+let closing = false;
+async function shutdown() {
+  if (closing) return;
+  closing = true;
   if (schedulerTimer) clearInterval(schedulerTimer);
-
   await worker.close();
+  await evaluationWorker.close();
   await scheduleQueue.close();
+  await evaluationQueue.close();
   await redis.quit();
-  process.exit(0);
-});
+  await prisma.$disconnect();
+}
+for (const signal of ['SIGINT', 'SIGTERM'] as const) {
+  process.on(signal, () => {
+    void shutdown().catch(console.error);
+  });
+}

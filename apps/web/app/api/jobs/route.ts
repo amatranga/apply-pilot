@@ -1,79 +1,122 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@applypilot/database';
 import { authorized } from '../_lib/auth';
-import { CandidateProfileInputSchema } from '../_lib/candidate-profile';
-import { evaluateJobs } from '../_lib/job-evaluation';
+import {
+  CandidateProfileInputSchema,
+  EVALUATOR_VERSION,
+  evaluationInputHash,
+} from '@applypilot/discovery';
 
 export const runtime = 'nodejs';
 
 export async function GET(request: Request) {
   if (!authorized(request))
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-
   const url = new URL(request.url);
   const hours = Number(url.searchParams.get('hours') ?? 168);
-
-  if (!Number.isInteger(hours) || hours < 1 || hours > 720)
-    return NextResponse.json({ error: 'Invalid hours' }, { status: 400 });
-
-  const jobs = await prisma.jobPosting.findMany({
-    where: {
-      postedAt: { gte: new Date(Date.now() - hours * 3_600_000) },
-    },
-    orderBy: { postedAt: 'desc' },
-  });
-
-  const savedProfile = await prisma.candidateProfile.findUnique({
-    where: { id: 'primary' },
-    select: {
-      name: true,
-      headline: true,
-      location: true,
-      yearsOfExperience: true,
-      skills: true,
-      preferences: true,
-    },
-  });
-
-  const profile = savedProfile
-    ? CandidateProfileInputSchema.safeParse(savedProfile)
-    : null;
-
-  if (profile && !profile.success) {
+  const page = Number(url.searchParams.get('page') ?? 1);
+  const pageSize = 100;
+  if (
+    !Number.isInteger(hours) ||
+    hours < 1 ||
+    hours > 720 ||
+    !Number.isSafeInteger(page) ||
+    page < 1 ||
+    page > 10000
+  )
     return NextResponse.json(
-      {
-        error: 'Saved candidate profile is invalid',
-        issues: profile.error.flatten(),
-      },
-      { status: 500 }
+      { error: 'Invalid hours or page' },
+      { status: 400 }
     );
-  }
-
-  const candidate = profile?.success ? profile.data : null;
-
-  const evaluated = candidate
-    ? await evaluateJobs(jobs, 'primary', candidate)
-    : jobs.map((job) => ({
+  const now = new Date();
+  const where = {
+    postedAt: { gte: new Date(now.getTime() - hours * 3600000), lte: now },
+  };
+  const profile = await prisma.candidateProfile.findUnique({
+    where: { id: 'primary' },
+  });
+  const skip = (page - 1) * pageSize;
+  if (!profile) {
+    const [jobs, total] = await Promise.all([
+      prisma.jobPosting.findMany({
+        where,
+        orderBy: [{ postedAt: 'desc' }, { id: 'asc' }],
+        skip,
+        take: pageSize,
+      }),
+      prisma.jobPosting.count({ where }),
+    ]);
+    return NextResponse.json({
+      profileConfigured: false,
+      jobs: jobs.map((job) => ({
         ...job,
         evaluation: null,
         match: null,
         evidenceCoverage: null,
-      }));
-
-  evaluated.sort((a, b) => {
-    const eligibleA = a.evaluation?.eligible !== false;
-    const eligibleB = b.evaluation?.eligible !== false;
-
-    if (eligibleA !== eligibleB) return eligibleA ? -1 : 1;
-
-    const scoreDiff = (b.match?.score ?? 0) - (a.match?.score ?? 0);
-    if (scoreDiff !== 0) return scoreDiff;
-
-    return (b.postedAt?.getTime() ?? 0) - (a.postedAt?.getTime() ?? 0);
+      })),
+      page,
+      pageSize,
+      total,
+      pendingCount: 0,
+    });
+  }
+  const candidate = CandidateProfileInputSchema.parse({
+    name: profile.name,
+    headline: profile.headline,
+    location: profile.location,
+    yearsOfExperience: profile.yearsOfExperience,
+    skills: profile.skills,
+    preferences: profile.preferences,
   });
-
+  // Validate hashes before ranking: stale evaluations must not appear as current.
+  // MVP scans metadata in memory; PostgreSQL ranks and paginates current rows.
+  const candidates = await prisma.jobPosting.findMany({
+    where,
+    include: {
+      evaluations: {
+        where: { profileId: profile.id },
+        select: { id: true, inputHash: true, evaluatorVersion: true },
+      },
+    },
+  });
+  const validIds = candidates.flatMap((job) => {
+    const row = job.evaluations[0];
+    return row &&
+      row.evaluatorVersion === EVALUATOR_VERSION &&
+      row.inputHash === evaluationInputHash(job, candidate)
+      ? [row.id]
+      : [];
+  });
+  const rows = await prisma.jobEvaluation.findMany({
+    where: { id: { in: validIds }, profileId: profile.id },
+    include: { jobPosting: true },
+    orderBy: [
+      { eligible: 'desc' },
+      { score: 'desc' },
+      { jobPosting: { postedAt: 'desc' } },
+      { jobPostingId: 'asc' },
+    ],
+    skip,
+    take: pageSize,
+  });
+  const jobs = rows
+    .filter(
+      (row) =>
+        row.evaluatorVersion === EVALUATOR_VERSION &&
+        row.inputHash === evaluationInputHash(row.jobPosting, candidate)
+    )
+    .map((row) => ({
+      ...row.jobPosting,
+      evaluation: row.evaluation,
+      match: row.match,
+      evidenceCoverage: row.evidenceCoverage,
+    }));
   return NextResponse.json({
-    profileConfigured: candidate !== null,
-    jobs: evaluated.slice(0, 100),
+    profileConfigured: true,
+    jobs,
+    page,
+    pageSize,
+    total: validIds.length,
+    pendingCount: candidates.length - validIds.length,
   });
 }

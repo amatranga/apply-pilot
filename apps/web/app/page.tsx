@@ -65,6 +65,9 @@ export default function Home() {
   const [runs, setRuns] = useState<Record<string, Run[]>>({});
   const [intervalMinutes, setIntervalMinutes] = useState(1440);
   const [jobs, setJobs] = useState<Job[]>([]);
+  const [page, setPage] = useState(1);
+  const [total, setTotal] = useState(0);
+  const [pendingCount, setPendingCount] = useState(0);
   const [showExcluded, setShowExcluded] = useState(false);
   const [profileConfigured, setProfileConfigured] = useState(false);
   const [message, setMessage] = useState('');
@@ -87,7 +90,7 @@ export default function Home() {
             country: 'us',
             remoteOnly: true,
             postedWithinHours: hours,
-            maxPages: 1,
+            maxPages: 2,
           },
         }),
       });
@@ -169,15 +172,25 @@ export default function Home() {
     }));
   }
 
-  async function refresh() {
+  async function refresh(nextPage = 1) {
     try {
-      const response = await fetch('/api/jobs', { headers: headers() });
+      const response = await fetch(`/api/jobs?page=${nextPage}`, {
+        headers: headers(),
+      });
 
       if (!response.ok) throw new Error(await response.text());
 
-      const data: { jobs: Job[]; profileConfigured: boolean } =
-        await response.json();
+      const data: {
+        jobs: Job[];
+        profileConfigured: boolean;
+        page: number;
+        total: number;
+        pendingCount: number;
+      } = await response.json();
       setJobs(data.jobs);
+      setPage(data.page);
+      setTotal(data.total);
+      setPendingCount(data.pendingCount);
       setProfileConfigured(data.profileConfigured);
       setMessage('Jobs refreshed');
     } catch (error) {
@@ -229,7 +242,7 @@ export default function Home() {
         </select>
       </label>{' '}
       <button onClick={search}>Save and queue search</button>{' '}
-      <button onClick={refresh}>Refresh jobs</button>
+      <button onClick={() => refresh()}>Refresh jobs</button>
       <p role="status">{message}</p>
       <CandidateProfileEditor token={token} />
       <h2>Saved searches</h2>
@@ -277,6 +290,22 @@ export default function Home() {
         ))}
       </ul>
       <h2>Discovered jobs</h2>
+      {pendingCount > 0 && (
+        <p role="status">
+          {pendingCount} jobs awaiting current evaluations. Refresh jobs after
+          the worker finishes.
+        </p>
+      )}
+      <p>
+        {total} available jobs — page {page} of{' '}
+        {Math.max(1, Math.ceil(total / 100))}
+      </p>
+      <button disabled={page <= 1} onClick={() => refresh(page - 1)}>
+        Previous
+      </button>{' '}
+      <button disabled={page * 100 >= total} onClick={() => refresh(page + 1)}>
+        Next
+      </button>
       {!profileConfigured && (
         <p>
           Load and save a candidate profile to enable eligibility filtering.
