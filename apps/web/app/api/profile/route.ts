@@ -3,6 +3,8 @@ import { prisma } from '@applypilot/database';
 import { authorized } from '../_lib/auth';
 import { CandidateProfileInputSchema } from '../_lib/candidate-profile';
 
+import { getEvaluationQueue } from '../_lib/queue';
+
 export const runtime = 'nodejs';
 const PROFILE_ID = 'primary';
 
@@ -63,5 +65,21 @@ export async function PUT(request: Request) {
     create: { id: PROFILE_ID, ...input },
     update: input,
   });
-  return NextResponse.json({ profile });
+  let evaluationQueued = true;
+  try {
+    await getEvaluationQueue().add(
+      'reconcile',
+      {},
+      {
+        attempts: 3,
+        backoff: { type: 'exponential', delay: 1000 },
+        removeOnComplete: 100,
+        removeOnFail: 100,
+      }
+    );
+  } catch (error) {
+    evaluationQueued = false;
+    console.error('Profile saved; evaluation enqueue failed', error);
+  }
+  return NextResponse.json({ profile, evaluationQueued });
 }
