@@ -28,7 +28,8 @@ export async function PATCH(
 
   const old = await prisma.savedSearch.findUnique({ where: { id } });
 
-  if (!old) return NextResponse.json({ error: 'Not found' }, { status: 404 });
+  if (!old || old.deletedAt)
+    return NextResponse.json({ error: 'Not found' }, { status: 404 });
 
   const enabled = parsed.data.enabled ?? old.enabled;
   const intervalMinutes = parsed.data.intervalMinutes ?? old.intervalMinutes;
@@ -36,7 +37,7 @@ export async function PATCH(
     parsed.data.enabled !== undefined ||
     parsed.data.intervalMinutes !== undefined;
   const updated = await prisma.savedSearch.update({
-    where: { id },
+    where: { id, deletedAt: null },
     data: {
       ...parsed.data,
       nextRunAt: changedSchedule
@@ -60,13 +61,14 @@ export async function DELETE(
   const { id } = await params;
   const found = await prisma.savedSearch.findUnique({ where: { id } });
 
-  if (!found) return NextResponse.json({ error: 'Not found' }, { status: 404 });
+  if (!found || found.deletedAt)
+    return NextResponse.json({ error: 'Not found' }, { status: 404 });
 
-  // Preserve discovery history. A hard delete would require explicit archival semantics.
+  // Retain discovery history while removing the search from active management.
   await prisma.savedSearch.update({
     where: { id },
-    data: { enabled: false, nextRunAt: null },
+    data: { enabled: false, nextRunAt: null, deletedAt: new Date() },
   });
 
-  return NextResponse.json({ archived: true });
+  return NextResponse.json({ deleted: true });
 }

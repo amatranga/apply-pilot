@@ -15,7 +15,7 @@ export async function POST(
   const { id } = await params;
   const saved = await prisma.savedSearch.findUnique({ where: { id } });
 
-  if (!saved || !saved.enabled)
+  if (!saved || !saved.enabled || saved.deletedAt)
     return NextResponse.json({ error: 'Search unavailable' }, { status: 404 });
 
   const run = await prisma.discoveryRun.create({ data: { savedSearchId: id } });
