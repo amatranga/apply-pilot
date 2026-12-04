@@ -25,6 +25,17 @@ export async function executeDiscovery(
     where: { id: runId },
     include: { savedSearch: true },
   });
+  if (run.savedSearch.deletedAt) {
+    await prisma.discoveryRun.update({
+      where: { id: runId },
+      data: {
+        status: 'FAILED',
+        completedAt: new Date(),
+        error: 'Saved search deleted before execution',
+      },
+    });
+    return { jobsFound: 0, jobsNew: 0 };
+  }
   const query = SearchQuerySchema.parse(
     run.querySnapshot ?? run.savedSearch.query
   );

@@ -32,6 +32,7 @@ model SavedSearch {
   query Json
   enabled Boolean @default(true)
   createdAt DateTime @default(now())
+  deletedAt DateTime?
   runs DiscoveryRun[]
   intervalMinutes Int @default(1440)
   nextRunAt       DateTime?

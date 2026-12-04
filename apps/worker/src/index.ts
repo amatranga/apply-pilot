@@ -88,7 +88,7 @@ async function scheduleDueSearches() {
   try {
     const now = new Date();
     const due = await prisma.savedSearch.findMany({
-      where: { enabled: true, nextRunAt: { lte: now } },
+      where: { enabled: true, deletedAt: null, nextRunAt: { lte: now } },
       orderBy: { nextRunAt: 'asc' },
       take: 20,
     });
@@ -96,7 +96,12 @@ async function scheduleDueSearches() {
     for (const search of due) {
       // Atomic conditional claim prevents two scheduler processes claiming same due time.
       const claim = await prisma.savedSearch.updateMany({
-        where: { id: search.id, enabled: true, nextRunAt: search.nextRunAt },
+        where: {
+          id: search.id,
+          enabled: true,
+          deletedAt: null,
+          nextRunAt: search.nextRunAt,
+        },
         data: {
           nextRunAt: new Date(now.getTime() + search.intervalMinutes * 60000),
           lastRunAt: now,

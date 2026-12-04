@@ -37,6 +37,7 @@ export async function GET(request: Request) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   return NextResponse.json({
     searches: await prisma.savedSearch.findMany({
+      where: { deletedAt: null },
       orderBy: { createdAt: 'desc' },
       take: 100,
     }),
