@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import type { CandidateProfileInput } from '../api/_lib/candidate-profile';
+import type { CandidateProfileInput } from '../../api/_lib/candidate-profile';
 
 const initial: CandidateProfileInput = {
   name: '',

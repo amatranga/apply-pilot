@@ -1,9 +1,11 @@
 'use client';
 import { useState } from 'react';
-import CandidateProfileEditor from './components/CandidateProfileEditor';
-import SearchForm from './components/SearchForm';
-import SavedSearches from './components/SavedSearches';
-import DiscoveredJobs from './components/DiscoveredJobs';
+import ApiTokenInput from '../components/ApiTokenInput';
+import CandidateProfileEditor from '../components/discover/CandidateProfileEditor';
+import SearchForm from '../components/discover/SearchForm';
+import SavedSearches from '../components/discover/SavedSearches';
+import DiscoveredJobs from '../components/discover/DiscoveredJobs';
+import useApiToken from '../hooks/useApiToken';
 
 type SavedSearch = {
   id: string;
@@ -63,7 +65,7 @@ type Job = {
 export default function Home() {
   const [keywords, setKeywords] = useState('Software Engineer');
   const [hours, setHours] = useState(24);
-  const [token, setToken] = useState('');
+  const [token, setToken] = useApiToken();
   const [savedSearches, setSavedSearches] = useState<SavedSearch[]>([]);
   const [runs, setRuns] = useState<Record<string, Run[]>>({});
   const [intervalMinutes, setIntervalMinutes] = useState(1440);
@@ -225,14 +227,7 @@ export default function Home() {
         Local single-user prototype. Enter the API token from your environment.
       </p>
 
-      <label>
-        API token
-        <input
-          type="password"
-          value={token}
-          onChange={(e) => setToken(e.target.value)}
-        />
-      </label>
+      <ApiTokenInput token={token} onChange={setToken} />
 
       <br />
       <br />

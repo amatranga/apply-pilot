@@ -98,6 +98,12 @@ model CandidateProfile {
   createdAt         DateTime @default(now())
   updatedAt         DateTime @default(now()) @updatedAt
   evaluations       JobEvaluation[]
+  experience WorkExperience[]
+  accomplishments Accomplishment[]
+  education Education[]
+  projects Project[]
+  certifications Certification[]
+  resumes ResumeTemplate[]
 }
 
 model JobEvaluation {
@@ -117,4 +123,90 @@ model JobEvaluation {
 
   @@unique([jobPostingId, profileId])
   @@index([profileId, eligible, score])
+}
+
+model WorkExperience {
+  id String @id @default(cuid())
+  profileId String
+  profile CandidateProfile @relation(fields: [profileId], references: [id], onDelete: Cascade)
+  employer String
+  title String
+  startDate String
+  endDate String?
+  responsibilities String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  achievements Accomplishment[]
+  @@index([profileId])
+}
+
+model Accomplishment {
+  id String @id @default(cuid())
+  profileId String
+  profile CandidateProfile @relation(fields: [profileId], references: [id], onDelete: Cascade)
+  workExperienceId String
+  title String
+  context String
+  contribution String
+  outcome String
+  technologies String[]
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  workExperience WorkExperience @relation(fields: [workExperienceId], references: [id], onDelete: Cascade)
+  @@index([workExperienceId])
+  @@index([profileId])
+}
+
+model Education {
+  id String @id @default(cuid())
+  profileId String
+  profile CandidateProfile @relation(fields: [profileId], references: [id], onDelete: Cascade)
+  institution String
+  degree String
+  fieldOfStudy String
+  startDate String
+  endDate String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  @@index([profileId])
+}
+
+model Project {
+  id String @id @default(cuid())
+  profileId String
+  profile CandidateProfile @relation(fields: [profileId], references: [id], onDelete: Cascade)
+  name String
+  description String
+  contribution String
+  technologies String[]
+  url String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  @@index([profileId])
+}
+
+model Certification {
+  id String @id @default(cuid())
+  profileId String
+  profile CandidateProfile @relation(fields: [profileId], references: [id], onDelete: Cascade)
+  name String
+  issuer String
+  issuedDate String
+  expirationDate String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  @@index([profileId])
+}
+
+model ResumeTemplate {
+  id String @id @default(cuid())
+  profileId String
+  profile CandidateProfile @relation(fields: [profileId], references: [id], onDelete: Cascade)
+  name String
+  targetRole String
+  summary String
+  content String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  @@index([profileId])
 }
