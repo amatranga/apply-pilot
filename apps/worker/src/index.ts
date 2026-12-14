@@ -154,19 +154,63 @@ const schedulerTimer =
 if (schedulerTimer) void scheduleDueSearches();
 
 let closing = false;
-async function shutdown() {
-  if (closing) return;
+
+async function shutdown(signal: string) {
+  if (closing) {
+    console.warn('Forcing worker shutdown...');
+    process.exit(1);
+  }
+
   closing = true;
-  if (schedulerTimer) clearInterval(schedulerTimer);
-  await worker.close();
-  await evaluationWorker.close();
-  await scheduleQueue.close();
-  await evaluationQueue.close();
-  await redis.quit();
-  await prisma.$disconnect();
+
+  console.log(`Received ${signal}. Shutting down worker...`);
+
+  if (schedulerTimer) {
+    clearInterval(schedulerTimer);
+  }
+
+  const timeout = setTimeout(() => {
+    console.error('Graceful shutdown timed out.');
+    process.exit(1);
+  }, 10_000);
+
+  timeout.unref();
+
+  try {
+    console.log('Closing workers...');
+
+    await Promise.all([
+      worker.close(),
+      evaluationWorker.close(),
+    ]);
+
+    console.log('Closing queues...');
+
+    await Promise.all([
+      scheduleQueue.close(),
+      evaluationQueue.close(),
+    ]);
+
+    console.log('Closing database and Redis connections...');
+
+    await Promise.all([
+      redis.quit(),
+      prisma.$disconnect(),
+    ]);
+
+    console.log('Worker shutdown complete.');
+
+    process.exit(0);
+  } catch (error) {
+    console.error('Worker shutdown failed:', error);
+    process.exit(1);
+  } finally {
+    clearTimeout(timeout);
+  }
 }
+
 for (const signal of ['SIGINT', 'SIGTERM'] as const) {
   process.on(signal, () => {
-    void shutdown().catch(console.error);
+    void shutdown(signal);
   });
 }

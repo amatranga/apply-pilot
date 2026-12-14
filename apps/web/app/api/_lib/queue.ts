@@ -2,23 +2,31 @@ import { Queue } from 'bullmq';
 import IORedis from 'ioredis';
 
 const globalQueue = globalThis as unknown as {
+  queueRedis?: IORedis;
   discoveryQueue?: Queue;
   evaluationQueue?: Queue;
 };
 
+function getRedis() {
+  return (globalQueue.queueRedis ??= new IORedis(
+    process.env.REDIS_URL ?? 'redis://localhost:6379',
+    {
+      maxRetriesPerRequest: 1,
+      enableOfflineQueue: false,
+    }
+  ));
+}
+
 export function getDiscoveryQueue() {
-  return (globalQueue.discoveryQueue ??= new Queue('discovery', {
-    connection: new IORedis(process.env.REDIS_URL ?? 'redis://localhost:6379', {
-      maxRetriesPerRequest: null,
-    }),
-  }));
+  return (globalQueue.discoveryQueue ??= new Queue(
+    'discovery',
+    { connection: getRedis() }
+  ));
 }
 
 export function getEvaluationQueue() {
-  return (globalQueue.evaluationQueue ??= new Queue('evaluation', {
-    connection: new IORedis(process.env.REDIS_URL ?? 'redis://localhost:6379', {
-      maxRetriesPerRequest: 1,
-      enableOfflineQueue: true,
-    }),
-  }));
+  return (globalQueue.evaluationQueue ??= new Queue(
+    'evaluation',
+    { connection: getRedis() }
+  ));
 }
