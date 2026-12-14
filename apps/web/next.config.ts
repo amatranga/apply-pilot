@@ -8,9 +8,9 @@ const nextConfig: NextConfig = {
         source: '/',
         destination: '/discover',
         permanent: true,
-      }
+      },
     ];
-  }
+  },
 };
 
 export default nextConfig;

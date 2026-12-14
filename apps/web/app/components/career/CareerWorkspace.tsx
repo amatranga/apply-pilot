@@ -3,6 +3,8 @@ import { useState } from 'react';
 import ApiTokenInput from '../ApiTokenInput';
 import useApiToken from '../../hooks/useApiToken';
 import RecordEditor from './RecordEditor';
+import ResumeImport from './ResumeImport';
+
 type RecordRow = { id: string } & Record<string, unknown>;
 const sections = [
   { resource: 'experience', title: 'Work experience' },
@@ -11,6 +13,7 @@ const sections = [
   { resource: 'projects', title: 'Projects' },
   { resource: 'certifications', title: 'Certifications' },
 ];
+
 export default function CareerWorkspace({
   resumes = false,
 }: {
@@ -24,6 +27,7 @@ export default function CareerWorkspace({
   const active = resumes
     ? [{ resource: 'resumes', title: 'Master resumes' }]
     : sections;
+
   async function reload() {
     setBusy(true);
     setError('');
@@ -71,6 +75,7 @@ export default function CareerWorkspace({
       <button disabled={!token || busy} onClick={() => void reload()}>
         {busy ? 'Loading…' : 'Load records'}
       </button>
+      {resumes && <ResumeImport key={token} token={token} reload={reload} />}
       {error && <p role="alert">{error}</p>}
       {loaded &&
         active.map((section) => (

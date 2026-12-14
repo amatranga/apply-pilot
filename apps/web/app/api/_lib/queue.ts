@@ -18,15 +18,13 @@ function getRedis() {
 }
 
 export function getDiscoveryQueue() {
-  return (globalQueue.discoveryQueue ??= new Queue(
-    'discovery',
-    { connection: getRedis() }
-  ));
+  return (globalQueue.discoveryQueue ??= new Queue('discovery', {
+    connection: getRedis(),
+  }));
 }
 
 export function getEvaluationQueue() {
-  return (globalQueue.evaluationQueue ??= new Queue(
-    'evaluation',
-    { connection: getRedis() }
-  ));
+  return (globalQueue.evaluationQueue ??= new Queue('evaluation', {
+    connection: getRedis(),
+  }));
 }
