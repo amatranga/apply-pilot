@@ -70,6 +70,7 @@ model JobPosting {
   canonicalApplyUrl String?
   sources JobSourceRecord[]
   evaluations JobEvaluation[]
+  requirements JobRequirements?
   @@index([postedAt])
 }
 model JobSourceRecord {
@@ -209,4 +210,16 @@ model ResumeTemplate {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
   @@index([profileId])
+}
+
+model JobRequirements {
+  jobPostingId String @id
+  jobPosting JobPosting @relation(fields: [jobPostingId], references: [id], onDelete: Cascade)
+  inputHash String
+  extractorVersion String
+  model String
+  requirements Json
+  usage Json?
+  durationMs Int
+  extractedAt DateTime @default(now())
 }

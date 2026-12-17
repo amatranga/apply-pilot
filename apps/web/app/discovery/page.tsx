@@ -258,6 +258,7 @@ export default function Home() {
       />
 
       <DiscoveredJobs
+        token={token}
         jobs={jobs}
         page={page}
         total={total}
