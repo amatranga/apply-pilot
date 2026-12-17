@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import type { JobMetadata, ProviderMetadata } from './job-metadata';
 
 export type WorkplaceType = 'REMOTE' | 'HYBRID' | 'ONSITE' | 'UNKNOWN';
 export type EmploymentType = 'FULL_TIME' | 'CONTRACT' | 'PART_TIME' | 'UNKNOWN';
@@ -21,6 +22,8 @@ export type NormalizedJob = {
   employmentType: EmploymentType;
   salaryMinUsd: number | null;
   salaryMaxUsd: number | null;
+  metadata?: JobMetadata;
+  providerMetadata?: ProviderMetadata;
   postedAt: Date | null;
   sourceUrl: string | null;
   applyUrl: string | null;

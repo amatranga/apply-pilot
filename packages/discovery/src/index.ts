@@ -5,3 +5,15 @@ export * from './filtering';
 export * from './matching';
 export * from './candidate-profile';
 export * from './job-evaluation';
+export {
+  enrichJobMetadata,
+  enrichStoredJobMetadata,
+  metadataColumns,
+  METADATA_VERSION,
+} from './job-metadata';
+export type { JobMetadata, ProviderMetadata } from './job-metadata';
+export {
+  canonicalJobIdentity,
+  jobIdentityKey,
+  planPostingRepair,
+} from './job-identity';

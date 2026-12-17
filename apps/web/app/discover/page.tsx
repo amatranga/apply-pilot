@@ -1,5 +1,6 @@
 'use client';
 import { useState } from 'react';
+import type { JobMetadata } from '@applypilot/discovery';
 import ApiTokenInput from '../components/ApiTokenInput';
 import CandidateProfileEditor from '../components/discover/CandidateProfileEditor';
 import SearchForm from '../components/discover/SearchForm';
@@ -57,6 +58,7 @@ type Job = {
   employmentType: string;
   salaryMinUsd: number | null;
   salaryMaxUsd: number | null;
+  metadata?: JobMetadata | null;
   evaluation: FilterEvaluation | null;
   match: MatchResult | null;
   evidenceCoverage: number | null;

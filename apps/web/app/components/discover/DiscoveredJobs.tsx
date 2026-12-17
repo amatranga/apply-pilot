@@ -1,4 +1,6 @@
 import JobRequirements from './JobRequirements';
+import JobMetadata from './JobMetadata';
+import type { JobMetadata as Metadata } from '@applypilot/discovery';
 
 type FilterEvaluation = {
   eligible: boolean;
@@ -29,6 +31,7 @@ type Job = {
   employmentType: string;
   salaryMinUsd: number | null;
   salaryMaxUsd: number | null;
+  metadata?: Metadata | null;
   evaluation: FilterEvaluation | null;
   match: MatchResult | null;
   evidenceCoverage: number | null;
@@ -157,6 +160,7 @@ export default function DiscoveredJobs({
                   ))}
                 </details>
               )}
+              <JobMetadata metadata={job.metadata} />
               <JobRequirements
                 key={`${job.id}:${token}`}
                 id={job.id}
