@@ -179,24 +179,15 @@ async function shutdown(signal: string) {
   try {
     console.log('Closing workers...');
 
-    await Promise.all([
-      worker.close(),
-      evaluationWorker.close(),
-    ]);
+    await Promise.all([worker.close(), evaluationWorker.close()]);
 
     console.log('Closing queues...');
 
-    await Promise.all([
-      scheduleQueue.close(),
-      evaluationQueue.close(),
-    ]);
+    await Promise.all([scheduleQueue.close(), evaluationQueue.close()]);
 
     console.log('Closing database and Redis connections...');
 
-    await Promise.all([
-      redis.quit(),
-      prisma.$disconnect(),
-    ]);
+    await Promise.all([redis.quit(), prisma.$disconnect()]);
 
     console.log('Worker shutdown complete.');
 

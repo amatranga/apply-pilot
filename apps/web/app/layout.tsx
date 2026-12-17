@@ -7,12 +7,12 @@ const routes = [
   { href: '/discover', label: 'Discovery', id: 'discover' },
   { href: '/career', label: 'Career history', id: 'career_history' },
   { href: '/resumes', label: 'Resumes', id: 'resumes' },
-]
+];
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   const pathname = usePathname();
-  const validPath = routes.filter(route => route.href === pathname);
-  
+  const validPath = routes.filter((route) => route.href === pathname);
+
   if (!validPath.length) {
     redirect('/discover');
   }
@@ -24,8 +24,10 @@ export default function RootLayout({ children }: { children: ReactNode }) {
           aria-label="Main navigation"
           style={{ display: 'flex', gap: 16, marginBottom: 24 }}
         >
-          {routes.map(route => (
-            <Link href={route.href} key={route.id}>{route.label}</Link>
+          {routes.map((route) => (
+            <Link href={route.href} key={route.id}>
+              {route.label}
+            </Link>
           ))}
         </nav>
         {children}

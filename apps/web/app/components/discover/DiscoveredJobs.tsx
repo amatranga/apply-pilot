@@ -1,3 +1,5 @@
+import JobRequirements from './JobRequirements';
+
 type FilterEvaluation = {
   eligible: boolean;
   reasons: Array<{ code: string; message: string }>;
@@ -33,6 +35,7 @@ type Job = {
 };
 
 interface DiscoveredJobsProps {
+  token: string;
   jobs: Job[];
   page: number;
   total: number;
@@ -45,6 +48,7 @@ interface DiscoveredJobsProps {
 }
 
 export default function DiscoveredJobs({
+  token,
   jobs,
   page,
   total,
@@ -153,6 +157,11 @@ export default function DiscoveredJobs({
                   ))}
                 </details>
               )}
+              <JobRequirements
+                key={`${job.id}:${token}`}
+                id={job.id}
+                token={token}
+              />
               {job.canonicalApplyUrl && (
                 <a
                   href={job.canonicalApplyUrl}
