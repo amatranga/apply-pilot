@@ -5,11 +5,11 @@ import { matchJob, type MatchResult } from './matching';
 import type { CandidateProfileInput } from './candidate-profile';
 
 // Increment whenever filtering, scoring, or evidence semantics change.
-export const EVALUATOR_VERSION = '2';
+export const EVALUATOR_VERSION = '3';
 
 export function evaluationInputHash(
   job: JobPosting,
-  candidate: CandidateProfileInput
+  candidate: CandidateProfileInput,
 ) {
   return createHash('sha256')
     .update(
@@ -23,7 +23,7 @@ export function evaluationInputHash(
         candidate.yearsOfExperience,
         candidate.skills,
         candidate.preferences,
-      ])
+      ]),
     )
     .digest('hex');
 }
@@ -31,7 +31,7 @@ export function evaluationInputHash(
 export async function evaluateJobs(
   jobs: JobPosting[],
   profileId: string,
-  candidate: CandidateProfileInput
+  candidate: CandidateProfileInput,
 ) {
   const cached = await prisma.jobEvaluation.findMany({
     where: { profileId, jobPostingId: { in: jobs.map((job) => job.id) } },
@@ -60,11 +60,11 @@ export async function evaluateJobs(
         // Share of the original scoring weights that could be evaluated.
         const maximum = match.factors.reduce(
           (sum, factor) => sum + factor.maximum,
-          0
+          0,
         );
         const applicable = match.factors.reduce(
           (sum, factor) => sum + (factor.applicable ? factor.maximum : 0),
-          0
+          0,
         );
         const evidenceCoverage = maximum
           ? Math.round((100 * applicable) / maximum)
@@ -87,7 +87,7 @@ export async function evaluateJobs(
           update: data,
         });
         return { ...job, evaluation, match, evidenceCoverage };
-      })
+      }),
     );
     results.push(...batch);
   }

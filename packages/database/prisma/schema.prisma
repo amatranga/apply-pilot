@@ -64,10 +64,12 @@ model JobPosting {
   employmentType EmploymentType @default(UNKNOWN)
   salaryMinUsd Int?
   salaryMaxUsd Int?
+  metadata Json?
   postedAt DateTime?
   firstSeenAt DateTime @default(now())
   lastSeenAt DateTime @default(now())
   canonicalApplyUrl String?
+  identityKey String? @unique
   sources JobSourceRecord[]
   evaluations JobEvaluation[]
   requirements JobRequirements?
@@ -80,6 +82,7 @@ model JobSourceRecord {
   sourceUrl String?
   applyUrl String?
   jobPostingId String
+  providerMetadata Json?
   jobPosting JobPosting @relation(fields: [jobPostingId], references: [id])
   firstSeenAt DateTime @default(now())
   lastSeenAt DateTime @default(now())

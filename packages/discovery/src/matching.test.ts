@@ -19,7 +19,7 @@ describe('matchJob', () => {
         description:
           'React, TypeScript, MongoDB. 5+ years of experience. Healthcare products.',
       },
-      profile
+      profile,
     );
 
     expect(result.score).toBe(100);
@@ -33,7 +33,7 @@ describe('matchJob', () => {
         company: 'Example',
         description: 'Reactive UI and JavaScript.',
       },
-      profile
+      profile,
     );
     expect(result.matchedSkills).toEqual([]);
   });
@@ -44,13 +44,13 @@ describe('matchJob', () => {
         company: 'Example',
         description: null,
       },
-      profile
+      profile,
     );
     expect(result.warnings).toContain(
-      'Job description unavailable; skill evidence is limited to the title.'
+      'Job description unavailable; skill evidence is limited to the title.',
     );
     expect(
-      result.factors.find((factor) => factor.code === 'EXPERIENCE')?.points
+      result.factors.find((factor) => factor.code === 'EXPERIENCE')?.points,
     ).toBe(0);
   });
   it('handles empty preferences without dividing by zero', () => {
@@ -60,7 +60,7 @@ describe('matchJob', () => {
         skills: { primary: [], secondary: [] },
         yearsOfExperience: null,
         preferences: { targetTitles: [], preferredIndustries: [] },
-      }
+      },
     );
     expect(result.score).toBe(0);
     expect(Number.isFinite(result.score)).toBe(true);
@@ -72,10 +72,10 @@ describe('matchJob', () => {
         company: 'Example',
         description: '10+ years of experience required',
       },
-      profile
+      profile,
     );
     expect(
-      result.factors.find((factor) => factor.code === 'EXPERIENCE')?.points
+      result.factors.find((factor) => factor.code === 'EXPERIENCE')?.points,
     ).toBe(0);
   });
   it('matches skills followed by punctuation', () => {
@@ -95,14 +95,14 @@ describe('matchJob', () => {
           targetTitles: ['Software Engineer'],
           preferredIndustries: [],
         },
-      }
+      },
     );
 
     expect(result.matchedSkills).toEqual(['React', 'TypeScript', 'MongoDB']);
 
     expect(
       result.factors.find((factor) => factor.code === 'SECONDARY_SKILLS')
-        ?.points
+        ?.points,
     ).toBe(10);
   });
   it('matches skills with periods between alphanumeric characters', () => {
@@ -122,14 +122,40 @@ describe('matchJob', () => {
           targetTitles: ['Software Engineer'],
           preferredIndustries: [],
         },
-      }
+      },
     );
 
     expect(result.matchedSkills).toEqual(['React', 'MongoDB', 'Node.js']);
 
     expect(
       result.factors.find((factor) => factor.code === 'SECONDARY_SKILLS')
-        ?.points
+        ?.points,
     ).toBe(10);
+  });
+  it('uses the lower bound of a stated experience range', () => {
+    const result = matchJob(
+      {
+        title: 'Engineer',
+        company: 'Example',
+        description: '5–10 years of experience required.',
+      },
+      profile,
+    );
+    expect(
+      result.factors.find((factor) => factor.code === 'EXPERIENCE')?.points,
+    ).toBe(10);
+  });
+  it('does not score preferred-only experience as a required minimum', () => {
+    const result = matchJob(
+      {
+        title: 'Engineer',
+        company: 'Example',
+        description: '10+ years of experience preferred.',
+      },
+      profile,
+    );
+    expect(
+      result.factors.find((factor) => factor.code === 'EXPERIENCE')?.applicable,
+    ).toBe(false);
   });
 });

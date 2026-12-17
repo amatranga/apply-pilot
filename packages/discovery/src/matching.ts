@@ -1,4 +1,5 @@
 /** Deterministic, explainable ranking. Scores indicate observed evidence, not hiring probability. */
+import { extractExperienceMentions } from './job-metadata';
 
 export type MatchProfile = {
   skills: { primary: string[]; secondary: string[] };
@@ -12,7 +13,11 @@ export type MatchableJob = {
 };
 export type MatchFactor = {
   code:
-    'TITLE' | 'PRIMARY_SKILLS' | 'SECONDARY_SKILLS' | 'EXPERIENCE' | 'INDUSTRY';
+    | 'TITLE'
+    | 'PRIMARY_SKILLS'
+    | 'SECONDARY_SKILLS'
+    | 'EXPERIENCE'
+    | 'INDUSTRY';
   points: number;
   maximum: number;
   applicable: boolean;
@@ -60,7 +65,7 @@ function titleFit(title: string, targets: string[]): number | null {
       const overlap = [...desired].filter((token) => actual.has(token)).length;
       // Penalize extra tokens lightly, but do not reward an unrelated title.
       return (overlap / desired.size) * (overlap / actual.size || 0) ** 0.25;
-    })
+    }),
   );
 }
 function skillMatches(skills: string[], text: string) {
@@ -72,21 +77,18 @@ function skillMatches(skills: string[], text: string) {
     total: distinct.length,
   };
 }
-/** Conservative: only explicit numerical years-of-experience requirements count. */
+/** Conservative: use lower bounds of explicit experience ranges, excluding preferred-only mentions. */
 function requiredExperience(description: string): number | null {
-  const matches = [
-    ...description.matchAll(
-      /\b(\d{1,2})\s*\+?\s*(?:-|to\s*\d{1,2}\s*)?years?\s+(?:of\s+)?(?:professional\s+|relevant\s+|industry\s+)?experience\b/gi
-    ),
-  ];
-  const years = matches
-    .map((match) => Number(match[1]))
-    .filter((value) => value <= 40);
-  return years.length ? Math.max(...years) : null;
+  const mentions = extractExperienceMentions(
+    description.split(/\r?\n/).map((text) => ({ source: 'description', text })),
+  ).filter((item) => item.preference !== 'preferred');
+  return mentions.length
+    ? Math.max(...mentions.map((item) => item.minYears))
+    : null;
 }
 export function matchJob(
   job: MatchableJob,
-  profile: MatchProfile
+  profile: MatchProfile,
 ): MatchResult {
   const factors: MatchFactor[] = [];
   const warnings: string[] = [];
@@ -131,7 +133,7 @@ export function matchJob(
   });
   if (!description)
     warnings.push(
-      'Job description unavailable; skill evidence is limited to the title.'
+      'Job description unavailable; skill evidence is limited to the title.',
     );
   if (!primary.total && !secondary.total)
     warnings.push('No candidate skills configured.');
@@ -146,7 +148,7 @@ export function matchJob(
     experienceExplanation = 'Candidate experience not configured.';
   else if (required !== null) {
     experiencePoints = profile.yearsOfExperience >= required ? 10 : 0;
-    experienceExplanation = `Posting mentions ${required}+ years; candidate has ${profile.yearsOfExperience}.`;
+    experienceExplanation = `Posting mentions at least ${required} years; candidate has ${profile.yearsOfExperience}.`;
   }
   factors.push({
     code: 'EXPERIENCE',
@@ -160,7 +162,7 @@ export function matchJob(
 
   const industries = unique(profile.preferences.preferredIndustries);
   const industryMatches = industries.filter((industry) =>
-    containsPhrase(`${job.company} ${description}`, industry)
+    containsPhrase(`${job.company} ${description}`, industry),
   );
   factors.push({
     code: 'INDUSTRY',
@@ -179,12 +181,12 @@ export function matchJob(
 
   const earned = applicableFactors.reduce(
     (sum, factor) => sum + factor.points,
-    0
+    0,
   );
 
   const possible = applicableFactors.reduce(
     (sum, factor) => sum + factor.maximum,
-    0
+    0,
   );
 
   const score = possible > 0 ? Math.round((earned / possible) * 100) : 0;
