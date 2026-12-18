@@ -64,7 +64,7 @@ export default function CareerWorkspace({
       <h1>ApplyPilot — {resumes ? 'Resume management' : 'Career history'}</h1>
       <p>
         {resumes
-          ? 'Maintain reusable master resume text. Document import and AI tailoring will follow.'
+          ? 'Maintain reusable master resumes. Tailor a resume from a discovered job after extracting its requirements.'
           : 'Record verified career facts for future application preparation.'}
       </p>
       <ApiTokenInput

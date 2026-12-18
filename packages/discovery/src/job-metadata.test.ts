@@ -7,7 +7,7 @@ import {
 } from './job-metadata';
 
 const provider = (
-  overrides: Partial<ProviderMetadata> = {},
+  overrides: Partial<ProviderMetadata> = {}
 ): ProviderMetadata => ({
   employmentTypes: [],
   employmentType: null,
@@ -25,7 +25,7 @@ const provider = (
 const enrich = (
   description: string,
   overrides: Partial<ProviderMetadata> = {},
-  title = 'Software Engineer',
+  title = 'Software Engineer'
 ) => enrichJobMetadata({ title, description, provider: provider(overrides) });
 
 describe('deterministic job metadata', () => {
@@ -34,45 +34,45 @@ describe('deterministic job metadata', () => {
       enrich('', {
         employmentTypes: ['UNSPECIFIED'],
         employmentType: 'Full-time',
-      }).employment.value,
+      }).employment.value
     ).toBe('FULL_TIME');
   });
   it('falls back to explicit employment labels', () => {
     expect(enrich('Job Type: Contractor').employment.value).toBe('CONTRACT');
     expect(enrich('Employment type: Part-time').employment.value).toBe(
-      'PART_TIME',
+      'PART_TIME'
     );
   });
   it('leaves conflicting employment claims unknown', () => {
     expect(
       enrich('Job Type: Full-time', { employmentType: 'Part-time' }).employment
-        .value,
+        .value
     ).toBe('UNKNOWN');
     expect(
       enrich('', { employmentTypes: ['FULL_TIME', 'PART_TIME'] }).employment
-        .value,
+        .value
     ).toBe('UNKNOWN');
     expect(
       enrich('', { employmentTypes: ['FULL_TIME', 'INTERNSHIP'] }).employment
-        .value,
+        .value
     ).toBe('UNKNOWN');
     expect(enrich('Job Type: not full-time').employment.value).toBe('UNKNOWN');
   });
   it('does not treat incidental words as job type', () => {
     expect(
       enrich('Manage contractor relationships and mentor full-time employees.')
-        .employment.value,
+        .employment.value
     ).toBe('UNKNOWN');
   });
   it('does not assume false remote flag means on-site', () => {
     expect(enrich('', { remote: false }).workplace.value).toBe('UNKNOWN');
     expect(
-      enrich('Work arrangement: Hybrid', { remote: false }).workplace.value,
+      enrich('Work arrangement: Hybrid', { remote: false }).workplace.value
     ).toBe('HYBRID');
   });
   it('withholds conflicting workplace evidence', () => {
     expect(enrich('Location: Hybrid', { remote: true }).workplace.value).toBe(
-      'UNKNOWN',
+      'UNKNOWN'
     );
   });
   it('recognizes the observed hourly response without annualizing', () => {
@@ -108,7 +108,7 @@ describe('deterministic job metadata', () => {
     });
     expect(metadataColumns(result).salaryMaxUsd).toBe(180000);
     expect(result.salary?.evidence.map((e) => e.source)).toContain(
-      'salary_string',
+      'salary_string'
     );
   });
   it('recovers an explicit description range', () => {
@@ -121,17 +121,17 @@ describe('deterministic job metadata', () => {
     expect(result.salary?.currencyInferred).toBe(true);
     expect(metadataColumns(result).salaryMaxUsd).toBe(180000);
     expect(
-      metadataColumns(enrich('Base salary: $150k–$180k a year')).salaryMaxUsd,
+      metadataColumns(enrich('Base salary: $150k–$180k a year')).salaryMaxUsd
     ).toBeNull();
   });
   it('leaves foreign currency and unspecified pay periods unfilterable', () => {
     expect(
       metadataColumns(
-        enrich('Salary: CAD 150k–180k annually', { country: 'US' }),
-      ).salaryMaxUsd,
+        enrich('Salary: CAD 150k–180k annually', { country: 'US' })
+      ).salaryMaxUsd
     ).toBeNull();
     expect(
-      metadataColumns(enrich('Salary: USD 150k–180k')).salaryMaxUsd,
+      metadataColumns(enrich('Salary: USD 150k–180k')).salaryMaxUsd
     ).toBeNull();
   });
   it('does not make a maximum from a starting salary', () => {
@@ -166,7 +166,7 @@ describe('deterministic job metadata', () => {
   it('does not compare OTE or estimated compensation', () => {
     expect(
       metadataColumns(enrich('Total compensation: USD 150k–180k annually'))
-        .salaryMaxUsd,
+        .salaryMaxUsd
     ).toBeNull();
     expect(
       metadataColumns(
@@ -175,8 +175,8 @@ describe('deterministic job metadata', () => {
           maxSalary: 180000,
           salaryCurrency: 'USD',
           salaryPeriod: 'YEAR',
-        }),
-      ).salaryMaxUsd,
+        })
+      ).salaryMaxUsd
     ).toBeNull();
     expect(
       metadataColumns(
@@ -186,8 +186,8 @@ describe('deterministic job metadata', () => {
           salaryCurrency: 'USD',
           salaryPeriod: 'YEAR',
           salaryString: 'Estimated salary USD 150k–180k a year',
-        }),
-      ).salaryMaxUsd,
+        })
+      ).salaryMaxUsd
     ).toBeNull();
   });
   it('rejects invalid ranges and incidental monetary figures', () => {
@@ -198,18 +198,18 @@ describe('deterministic job metadata', () => {
           maxSalary: 150000,
           salaryCurrency: 'USD',
           salaryPeriod: 'YEAR',
-        }),
-      ).salaryMaxUsd,
+        })
+      ).salaryMaxUsd
     ).toBeNull();
     expect(
-      metadataColumns(enrich('Salary: USD 180k–150k annually')).salaryMaxUsd,
+      metadataColumns(enrich('Salary: USD 180k–150k annually')).salaryMaxUsd
     ).toBeNull();
     expect(
       metadataColumns(enrich('Manage annual salary budgets of USD 150k.'))
-        .salaryMaxUsd,
+        .salaryMaxUsd
     ).toBeNull();
     expect(
-      metadataColumns(enrich('Salary: USD 120–150k annually')).salaryMaxUsd,
+      metadataColumns(enrich('Salary: USD 120–150k annually')).salaryMaxUsd
     ).toBeNull();
   });
   it('extracts experience ranges, explicit industries, title seniority and skill mentions', () => {
@@ -222,7 +222,7 @@ describe('deterministic job metadata', () => {
           benefits: [],
         },
       },
-      'Senior Engineer',
+      'Senior Engineer'
     );
     expect(result.experience[0]).toMatchObject({ minYears: 5, maxYears: 7 });
     expect(result.industries[0].value).toBe('Financial Services');
@@ -234,7 +234,7 @@ describe('deterministic job metadata', () => {
   });
   it('does not infer industry or experience from incidental terms', () => {
     const result = enrich(
-      'We develop software for healthcare companies. Founded 10 years ago.',
+      'We develop software for healthcare companies. Founded 10 years ago.'
     );
     expect(result.industries).toEqual([]);
     expect(result.experience).toEqual([]);

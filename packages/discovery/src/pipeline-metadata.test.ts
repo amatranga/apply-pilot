@@ -13,7 +13,7 @@ const { transaction, run, source, posting } = vi.hoisted(() => {
   const posting = { create: vi.fn(), update: vi.fn(), findUnique: vi.fn() };
   const run = { findUniqueOrThrow: vi.fn(), update: vi.fn() };
   const transaction = vi.fn((callback: (tx: unknown) => unknown) =>
-    callback({ jobSourceRecord: source, jobPosting: posting }),
+    callback({ jobSourceRecord: source, jobPosting: posting })
   );
   return { transaction, run, source, posting };
 });
@@ -60,7 +60,7 @@ describe('discovery metadata persistence', () => {
   beforeEach(() => {
     vi.resetAllMocks();
     transaction.mockImplementation((callback: (tx: unknown) => unknown) =>
-      callback({ jobSourceRecord: source, jobPosting: posting }),
+      callback({ jobSourceRecord: source, jobPosting: posting })
     );
     posting.create.mockResolvedValue({ id: 'created-id' });
     posting.findUnique.mockResolvedValue(null);
@@ -91,7 +91,7 @@ describe('discovery metadata persistence', () => {
           salaryMaxUsd: 180000,
           sources: { create: expect.objectContaining({ providerMetadata }) },
         }),
-      }),
+      })
     );
   });
   it('refreshes the entire salary snapshot rather than retaining a stale maximum', async () => {
@@ -113,7 +113,7 @@ describe('discovery metadata persistence', () => {
         data: expect.objectContaining({
           providerMetadata: changed.providerMetadata,
         }),
-      }),
+      })
     );
     expect(posting.update).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -123,7 +123,7 @@ describe('discovery metadata persistence', () => {
           salaryMaxUsd: null,
           description: changed.description,
         }),
-      }),
+      })
     );
   });
   it('attaches different source IDs sharing a posting URL to one JobPosting and counts it once', async () => {
@@ -139,13 +139,11 @@ describe('discovery metadata persistence', () => {
     };
     const identityKey = jobIdentityKey(first.applyUrl);
     source.findUnique.mockResolvedValue(null);
-    posting.findUnique
-      .mockResolvedValueOnce(null)
-      .mockResolvedValueOnce({
-        id: 'created-id',
-        identityKey,
-        canonicalApplyUrl: first.applyUrl,
-      });
+    posting.findUnique.mockResolvedValueOnce(null).mockResolvedValueOnce({
+      id: 'created-id',
+      identityKey,
+      canonicalApplyUrl: first.applyUrl,
+    });
     const result = await executeDiscovery('run', {
       provider: 'jsearch',
       search: async () => [first, second],

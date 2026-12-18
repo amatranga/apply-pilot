@@ -7,7 +7,7 @@ const matchesDomain = (host: string, domain: string) =>
 // A canonical key is used for identity only. Never replace the application
 // URL presented to the candidate with a rewritten URL.
 export function canonicalJobIdentity(
-  applyUrl: string | null | undefined,
+  applyUrl: string | null | undefined
 ): string | null {
   if (!applyUrl) return null;
   let url: URL;
@@ -36,7 +36,7 @@ export function canonicalJobIdentity(
   if (
     matchesDomain(host, 'pinpointhq.com') &&
     (match = path.match(
-      new RegExp(`^/(?:[a-z]{2}(?:-[a-z]{2})?/)?postings/(${uuid})$`, 'i'),
+      new RegExp(`^/(?:[a-z]{2}(?:-[a-z]{2})?/)?postings/(${uuid})$`, 'i')
     ))
   ) {
     // Keep the tenant hostname to avoid conflating different employers.
@@ -90,8 +90,8 @@ export function canonicalJobIdentity(
   const segments = path.split('/').filter(Boolean);
   const marker = segments.findIndex((s) =>
     /^(?:jobs?|job-detail|postings|offers?|positions|openings|requisitions|vacancies)$/i.test(
-      s,
-    ),
+      s
+    )
   );
   const idSegment =
     marker >= 0 &&
@@ -102,13 +102,13 @@ export function canonicalJobIdentity(
           /^\d{3,}$/.test(s) ||
           new RegExp(`^${uuid}$`, 'i').test(s) ||
           /^[0-9a-f]{8,}$/i.test(s) ||
-          (/^[A-Z0-9]{12,}$/.test(s) && /\d/.test(s)),
+          (/^[A-Z0-9]{12,}$/.test(s) && /\d/.test(s))
       );
   const idQuery = [...url.searchParams].some(
     ([k, v]) =>
       /^(?:jobid|job_id|jid|requisitionid|requisition_id|postingid|gh_jid)$/i.test(
-        k,
-      ) && v.trim().length > 0,
+        k
+      ) && v.trim().length > 0
   );
   if (!idSegment && !idQuery) return null;
 
@@ -124,7 +124,7 @@ export function canonicalJobIdentity(
 }
 
 export function jobIdentityKey(
-  applyUrl: string | null | undefined,
+  applyUrl: string | null | undefined
 ): string | null {
   const identity = canonicalJobIdentity(applyUrl);
   return identity
@@ -144,6 +144,7 @@ type RepairCandidate = {
   identityKey: string | null;
   firstSeenAt: Date;
   requirements: unknown;
+  _count?: { tailoredResumes?: number };
 };
 
 export function planPostingRepair<T extends RepairCandidate>(jobs: T[]) {
@@ -165,7 +166,7 @@ export function planPostingRepair<T extends RepairCandidate>(jobs: T[]) {
     const ordered = [...group].sort(
       (a, b) =>
         a.firstSeenAt.getTime() - b.firstSeenAt.getTime() ||
-        a.id.localeCompare(b.id),
+        a.id.localeCompare(b.id)
     );
     const paid = ordered.filter((job) => Boolean(job.requirements));
     const survivor = paid[0] ?? ordered[0];
@@ -176,14 +177,17 @@ export function planPostingRepair<T extends RepairCandidate>(jobs: T[]) {
           normalize(survivor.company).toLowerCase() ||
         normalize(j.title).toLowerCase() !==
           normalize(survivor.title).toLowerCase() ||
-        normalize(j.description) !== normalize(survivor.description),
+        normalize(j.description) !== normalize(survivor.description)
     );
     const blockedReason =
-      paid.length > 1
-        ? 'multiple requirement records'
-        : conflicting
-          ? 'different employer, title or description'
-          : null;
+      ordered.length > 1 &&
+      ordered.some((job) => (job._count?.tailoredResumes ?? 0) > 0)
+        ? 'tailored resume history exists'
+        : paid.length > 1
+          ? 'multiple requirement records'
+          : conflicting
+            ? 'different employer, title or description'
+            : null;
     return {
       identityKey,
       // A blocked group may still reserve its identity on one posting, so new
@@ -191,7 +195,7 @@ export function planPostingRepair<T extends RepairCandidate>(jobs: T[]) {
       survivor: blockedReason ? (keyed ?? survivor) : survivor,
       duplicates: ordered.filter(
         (job) =>
-          job.id !== (blockedReason ? (keyed ?? survivor).id : survivor.id),
+          job.id !== (blockedReason ? (keyed ?? survivor).id : survivor.id)
       ),
       blockedReason,
     };

@@ -60,11 +60,11 @@ export class JSearchAdapter implements JobSourceAdapter {
   readonly provider = 'jsearch';
   constructor(
     private apiKey: string,
-    private fetcher: typeof fetch = fetch,
+    private fetcher: typeof fetch = fetch
   ) {}
   async search(
     query: SearchQuery,
-    signal?: AbortSignal,
+    signal?: AbortSignal
   ): Promise<NormalizedJob[]> {
     const jobs: NormalizedJob[] = [];
     // search-v2 fetches num_pages in one call and ignores the old page parameter.
@@ -89,7 +89,7 @@ export class JSearchAdapter implements JobSourceAdapter {
           'X-API-Key': this.apiKey,
         },
         signal,
-      },
+      }
     );
 
     if (!response.ok) {
@@ -152,19 +152,19 @@ export class JSearchAdapter implements JobSourceAdapter {
           sourceUrl: job.job_google_link ?? null,
           applyUrl: job.job_apply_link ?? null,
         };
-      }),
+      })
     );
     console.info('JSearch metadata coverage', {
       fetched: jobs.length,
       rawEmploymentPresent: jobs.filter(
         (j) =>
           j.providerMetadata?.employmentType ||
-          j.providerMetadata?.employmentTypes.length,
+          j.providerMetadata?.employmentTypes.length
       ).length,
       rawSalaryBoundsPresent: jobs.filter(
         (j) =>
           j.providerMetadata?.minSalary != null ||
-          j.providerMetadata?.maxSalary != null,
+          j.providerMetadata?.maxSalary != null
       ).length,
       rawSalaryTextPresent: jobs.filter((j) => j.providerMetadata?.salaryString)
         .length,

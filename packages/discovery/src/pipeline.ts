@@ -10,7 +10,7 @@ import { jobIdentityKey } from './job-identity';
 export function filterRecent(
   jobs: Awaited<ReturnType<JobSourceAdapter['search']>>,
   query: SearchQuery,
-  now = new Date(),
+  now = new Date()
 ) {
   const cutoff = now.getTime() - query.postedWithinHours * 3_600_000;
   return jobs.filter(
@@ -18,14 +18,14 @@ export function filterRecent(
       j.postedAt &&
       j.postedAt.getTime() >= cutoff &&
       j.postedAt.getTime() <= now.getTime() &&
-      (!query.remoteOnly || j.workplaceType === 'REMOTE'),
+      (!query.remoteOnly || j.workplaceType === 'REMOTE')
   );
 }
 
 // The source ID is authoritative when already linked. For new source IDs,
 // a known application URL can link multiple listings to one canonical posting.
 async function persistJob(
-  job: NormalizedJob,
+  job: NormalizedJob
 ): Promise<{ id: string; created: boolean }> {
   const identityKey = jobIdentityKey(job.applyUrl);
   const sourceIdentity = { provider: job.provider, externalId: job.externalId };
@@ -154,7 +154,7 @@ async function persistJob(
 
 export async function executeDiscovery(
   runId: string,
-  adapter: JobSourceAdapter,
+  adapter: JobSourceAdapter
 ) {
   const run = await prisma.discoveryRun.findUniqueOrThrow({
     where: { id: runId },
@@ -172,7 +172,7 @@ export async function executeDiscovery(
     return { jobsFound: 0, jobsNew: 0 };
   }
   const query = SearchQuerySchema.parse(
-    run.querySnapshot ?? run.savedSearch.query,
+    run.querySnapshot ?? run.savedSearch.query
   );
 
   await prisma.discoveryRun.update({
@@ -185,7 +185,7 @@ export async function executeDiscovery(
     const filtered = filterRecent(fetched, query);
     const unique = [
       ...new Map(
-        filtered.map((job) => [`${job.provider}:${job.externalId}`, job]),
+        filtered.map((job) => [`${job.provider}:${job.externalId}`, job])
       ).values(),
     ];
     let newCount = 0;
