@@ -104,14 +104,14 @@ function employmentValue(value: string): EmploymentType {
 
 export function normalizeEmploymentType(values: string[]): EmploymentType {
   const known = unique(
-    values.map(employmentValue).filter((v) => v !== 'UNKNOWN'),
+    values.map(employmentValue).filter((v) => v !== 'UNKNOWN')
   );
   return known.length === 1 ? known[0] : 'UNKNOWN';
 }
 
 function extractEmployment(
   input: MetadataInput,
-  warnings: string[],
+  warnings: string[]
 ): Fact<EmploymentType> {
   const p = input.provider;
   const raw = [
@@ -121,7 +121,7 @@ function extractEmployment(
   const known = unique(raw.map(employmentValue).filter((x) => x !== 'UNKNOWN'));
   const providerEvidence = [
     ...(p?.employmentTypes ?? []).map((x) =>
-      evidence('provider', `job_employment_types: ${x}`),
+      evidence('provider', `job_employment_types: ${x}`)
     ),
     ...(p?.employmentType
       ? [evidence('provider', `job_employment_type: ${p.employmentType}`)]
@@ -130,17 +130,17 @@ function extractEmployment(
   // Unsupported explicit alternatives (e.g. internship) are not silently converted to full time.
   const unsupported = raw.some((x) =>
     /\b(intern(?:ship)?|temporary|temp|seasonal|volunteer|other)\b/i.test(
-      x.replaceAll('_', ' '),
-    ),
+      x.replaceAll('_', ' ')
+    )
   );
   const claims: Array<{ value: EmploymentType; evidence: Evidence }> = [];
   for (const line of lines(input.description ?? '')) {
     const match =
       line.match(
-        /^(?:job\s+type|employment\s+type|employment|position\s+type|job\s+status|schedule)\s*:\s*(.+)$/i,
+        /^(?:job\s+type|employment\s+type|employment|position\s+type|job\s+status|schedule)\s*:\s*(.+)$/i
       ) ??
       line.match(
-        /^(full[- ]?time|part[- ]?time|contract(?:or|[- ]to[- ]hire)?)\s*[.!]?$/i,
+        /^(full[- ]?time|part[- ]?time|contract(?:or|[- ]to[- ]hire)?)\s*[.!]?$/i
       );
     if (!match) continue;
     if (/\b(?:not|no|non|either|negotiable)\b/i.test(match[1])) {
@@ -152,7 +152,7 @@ function extractEmployment(
     }
     const values =
       match[1].match(
-        /full[- ]?time|part[- ]?time|contract(?:or|[- ]to[- ]hire)?|intern(?:ship)?|temporary|seasonal/gi,
+        /full[- ]?time|part[- ]?time|contract(?:or|[- ]to[- ]hire)?|intern(?:ship)?|temporary|seasonal/gi
       ) ?? [];
     for (const value of values)
       claims.push({
@@ -162,14 +162,14 @@ function extractEmployment(
   }
   // Do not use incidental words like "contract" appearing in responsibilities.
   const textKnown = unique(
-    claims.map((x) => x.value).filter((x) => x !== 'UNKNOWN'),
+    claims.map((x) => x.value).filter((x) => x !== 'UNKNOWN')
   );
   const textUnsupported = claims.some((x) => x.value === 'UNKNOWN');
   const all = unique([...known, ...textKnown]);
   const items = [...providerEvidence, ...claims.map((x) => x.evidence)];
   if (all.length > 1 || ((unsupported || textUnsupported) && all.length)) {
     warnings.push(
-      'Conflicting or multiple employment types; left unspecified.',
+      'Conflicting or multiple employment types; left unspecified.'
     );
     return fact('UNKNOWN', items);
   }
@@ -180,7 +180,7 @@ function extractEmployment(
 
 function extractWorkplace(
   input: MetadataInput,
-  warnings: string[],
+  warnings: string[]
 ): Fact<WorkplaceType> {
   const claims: Array<{ value: WorkplaceType; evidence: Evidence }> = [];
   if (input.provider?.remote === true)
@@ -191,7 +191,7 @@ function extractWorkplace(
   // False does not establish on-site vs hybrid.
   const title = input.title;
   const suffix = title.match(
-    /(?:\((fully remote|remote|hybrid|on[- ]?site)\)|[-–—|]\s*(fully remote|remote|hybrid|on[- ]?site))\s*$/i,
+    /(?:\((fully remote|remote|hybrid|on[- ]?site)\)|[-–—|]\s*(fully remote|remote|hybrid|on[- ]?site))\s*$/i
   );
   const kind = (value: string): WorkplaceType =>
     /hybrid/i.test(value)
@@ -206,7 +206,7 @@ function extractWorkplace(
     });
   for (const line of lines(input.description ?? '')) {
     const match = line.match(
-      /^(?:workplace(?: type)?|work arrangement|work location|location|work model)\s*:\s*(fully remote|remote|hybrid|on[- ]?site)\s*[.!]?$/i,
+      /^(?:workplace(?: type)?|work arrangement|work location|location|work model)\s*:\s*(fully remote|remote|hybrid|on[- ]?site)\s*[.!]?$/i
     );
     if (match)
       claims.push({
@@ -229,7 +229,7 @@ function extractWorkplace(
   }
   return fact(
     values[0] ?? 'UNKNOWN',
-    claims.map((x) => x.evidence),
+    claims.map((x) => x.evidence)
   );
 }
 
@@ -271,12 +271,12 @@ const skillPatterns: Array<[string, RegExp]> = [
 ];
 
 export function extractExperienceMentions(
-  corpus: Evidence[],
+  corpus: Evidence[]
 ): JobMetadata['experience'] {
   const experience: JobMetadata['experience'] = [];
   for (const item of corpus) {
     for (const m of item.text.matchAll(
-      /\b(\d{1,2})\s*(?:\+|(?:[-–—]|\bto\b)\s*(\d{1,2}))?\s*years?\s+(?:of\s+)?(?:(?:professional|relevant|industry|software engineering|software development|hands-on|work)\s+)?experience\b/gi,
+      /\b(\d{1,2})\s*(?:\+|(?:[-–—]|\bto\b)\s*(\d{1,2}))?\s*years?\s+(?:of\s+)?(?:(?:professional|relevant|industry|software engineering|software development|hands-on|work)\s+)?experience\b/gi
     )) {
       const minYears = Number(m[1]);
       const maxYears = m[2] ? Number(m[2]) : null;
@@ -288,7 +288,7 @@ export function extractExperienceMentions(
       const start = m.index ?? 0;
       const text = item.text.slice(
         Math.max(0, start - 45),
-        Math.min(item.text.length, start + m[0].length + 70),
+        Math.min(item.text.length, start + m[0].length + 70)
       );
       // Keep qualifiers visible; only recognize clear preferred/required wording
       // in the same clause. Other mentions are not hard requirements.
@@ -296,7 +296,7 @@ export function extractExperienceMentions(
         Math.max(0, item.text.lastIndexOf('.', start) + 1),
         item.text.indexOf('.', start) < 0
           ? item.text.length
-          : item.text.indexOf('.', start),
+          : item.text.indexOf('.', start)
       );
       const preference =
         /\b(?:preferred|nice to have|bonus|desirable|a plus)\b/i.test(clause)
@@ -309,7 +309,7 @@ export function extractExperienceMentions(
           (x) =>
             x.minYears === minYears &&
             x.maxYears === maxYears &&
-            x.evidence.text === text,
+            x.evidence.text === text
         )
       )
         experience.push({
@@ -331,10 +331,10 @@ export function enrichJobMetadata(input: MetadataInput): JobMetadata {
     evidence('title', input.title),
     ...description.map((x) => evidence('description', x)),
     ...(p?.highlights.qualifications ?? []).map((x) =>
-      evidence('highlights', x),
+      evidence('highlights', x)
     ),
     ...(p?.highlights.responsibilities ?? []).map((x) =>
-      evidence('highlights', x),
+      evidence('highlights', x)
     ),
   ];
   const skills = skillPatterns.flatMap(([name, pattern]) => {
@@ -349,17 +349,17 @@ export function enrichJobMetadata(input: MetadataInput): JobMetadata {
       : [];
   });
   const experience = extractExperienceMentions(
-    corpus.filter((x) => x.source !== 'title'),
+    corpus.filter((x) => x.source !== 'title')
   );
   const senior = input.title.match(
-    /\b(intern(?:ship)?|entry[- ]level|junior|jr\.?|senior|sr\.?|staff|principal|lead|director|manager)\b/i,
+    /\b(intern(?:ship)?|entry[- ]level|junior|jr\.?|senior|sr\.?|staff|principal|lead|director|manager)\b/i
   );
   const seniority = senior
     ? fact(senior[0], [evidence('title', senior[0])])
     : null;
   const industries = description.flatMap((line) => {
     const match = line.match(
-      /^(?:company industry|industry|industries|sector)\s*:\s*(.{2,120})$/i,
+      /^(?:company industry|industry|industries|sector)\s*:\s*(.{2,120})$/i
     );
     return match
       ? [fact(match[1].trim(), [evidence('description', line)])]
@@ -402,7 +402,7 @@ export function enrichStoredJobMetadata(
     workplaceType: WorkplaceType;
     salaryMinUsd: number | null;
     salaryMaxUsd: number | null;
-  },
+  }
 ): JobMetadata {
   const metadata = enrichJobMetadata(input);
   if (input.employmentType !== 'UNKNOWN') {
@@ -411,7 +411,7 @@ export function enrichStoredJobMetadata(
       ...metadata.employment.evidence,
     ]);
     metadata.warnings.push(
-      'Previously stored employment type retained during local backfill; original provider evidence is unavailable.',
+      'Previously stored employment type retained during local backfill; original provider evidence is unavailable.'
     );
   }
   if (input.workplaceType !== 'UNKNOWN') {
@@ -420,7 +420,7 @@ export function enrichStoredJobMetadata(
       ...metadata.workplace.evidence,
     ]);
     metadata.warnings.push(
-      'Previously stored workplace type retained during local backfill; original provider evidence is unavailable.',
+      'Previously stored workplace type retained during local backfill; original provider evidence is unavailable.'
     );
   }
   if (input.salaryMinUsd !== null || input.salaryMaxUsd !== null) {
@@ -434,13 +434,13 @@ export function enrichStoredJobMetadata(
       evidence: [
         evidence(
           'legacy',
-          JSON.stringify({ min: input.salaryMinUsd, max: input.salaryMaxUsd }),
+          JSON.stringify({ min: input.salaryMinUsd, max: input.salaryMaxUsd })
         ),
         ...(metadata.salary?.evidence ?? []),
       ],
     };
     metadata.warnings.push(
-      'Previously stored annual USD salary retained during local backfill; original provider evidence is unavailable.',
+      'Previously stored annual USD salary retained during local backfill; original provider evidence is unavailable.'
     );
   }
   return metadata;

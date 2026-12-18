@@ -13,11 +13,7 @@ export type MatchableJob = {
 };
 export type MatchFactor = {
   code:
-    | 'TITLE'
-    | 'PRIMARY_SKILLS'
-    | 'SECONDARY_SKILLS'
-    | 'EXPERIENCE'
-    | 'INDUSTRY';
+    'TITLE' | 'PRIMARY_SKILLS' | 'SECONDARY_SKILLS' | 'EXPERIENCE' | 'INDUSTRY';
   points: number;
   maximum: number;
   applicable: boolean;
@@ -65,7 +61,7 @@ function titleFit(title: string, targets: string[]): number | null {
       const overlap = [...desired].filter((token) => actual.has(token)).length;
       // Penalize extra tokens lightly, but do not reward an unrelated title.
       return (overlap / desired.size) * (overlap / actual.size || 0) ** 0.25;
-    }),
+    })
   );
 }
 function skillMatches(skills: string[], text: string) {
@@ -80,7 +76,7 @@ function skillMatches(skills: string[], text: string) {
 /** Conservative: use lower bounds of explicit experience ranges, excluding preferred-only mentions. */
 function requiredExperience(description: string): number | null {
   const mentions = extractExperienceMentions(
-    description.split(/\r?\n/).map((text) => ({ source: 'description', text })),
+    description.split(/\r?\n/).map((text) => ({ source: 'description', text }))
   ).filter((item) => item.preference !== 'preferred');
   return mentions.length
     ? Math.max(...mentions.map((item) => item.minYears))
@@ -88,7 +84,7 @@ function requiredExperience(description: string): number | null {
 }
 export function matchJob(
   job: MatchableJob,
-  profile: MatchProfile,
+  profile: MatchProfile
 ): MatchResult {
   const factors: MatchFactor[] = [];
   const warnings: string[] = [];
@@ -133,7 +129,7 @@ export function matchJob(
   });
   if (!description)
     warnings.push(
-      'Job description unavailable; skill evidence is limited to the title.',
+      'Job description unavailable; skill evidence is limited to the title.'
     );
   if (!primary.total && !secondary.total)
     warnings.push('No candidate skills configured.');
@@ -162,7 +158,7 @@ export function matchJob(
 
   const industries = unique(profile.preferences.preferredIndustries);
   const industryMatches = industries.filter((industry) =>
-    containsPhrase(`${job.company} ${description}`, industry),
+    containsPhrase(`${job.company} ${description}`, industry)
   );
   factors.push({
     code: 'INDUSTRY',
@@ -181,12 +177,12 @@ export function matchJob(
 
   const earned = applicableFactors.reduce(
     (sum, factor) => sum + factor.points,
-    0,
+    0
   );
 
   const possible = applicableFactors.reduce(
     (sum, factor) => sum + factor.maximum,
-    0,
+    0
   );
 
   const score = possible > 0 ? Math.round((earned / possible) * 100) : 0;

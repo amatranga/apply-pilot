@@ -1,4 +1,5 @@
 import JobRequirements from './JobRequirements';
+import ResumeTailoring from './ResumeTailoring';
 import JobMetadata from './JobMetadata';
 import type { JobMetadata as Metadata } from '@applypilot/discovery';
 
@@ -163,6 +164,11 @@ export default function DiscoveredJobs({
               <JobMetadata metadata={job.metadata} />
               <JobRequirements
                 key={`${job.id}:${token}`}
+                id={job.id}
+                token={token}
+              />
+              <ResumeTailoring
+                key={`tailoring:${job.id}:${token}`}
                 id={job.id}
                 token={token}
               />

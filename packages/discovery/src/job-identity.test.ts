@@ -4,12 +4,12 @@ import { jobIdentityKey, planPostingRepair } from './job-identity';
 describe('canonical posting identity', () => {
   it('normalizes LinkedIn URL variants to one job ID', () => {
     const a = jobIdentityKey(
-      'https://www.linkedin.com/jobs/view/engineer-4484674272?utm_source=google',
+      'https://www.linkedin.com/jobs/view/engineer-4484674272?utm_source=google'
     );
     expect(a).not.toBeNull();
     expect(a).toBe(jobIdentityKey('https://linkedin.com/jobs/view/4484674272'));
     expect(a).not.toBe(
-      jobIdentityKey('https://linkedin.com/jobs/view/4484674273'),
+      jobIdentityKey('https://linkedin.com/jobs/view/4484674273')
     );
   });
   it('normalizes Pinpoint locale variants but retains tenant identity', () => {
@@ -18,13 +18,13 @@ describe('canonical posting identity', () => {
     expect(a).not.toBeNull();
     expect(a).toBe(jobIdentityKey(`https://example.pinpointhq.com/en/${path}`));
     expect(a).not.toBe(
-      jobIdentityKey(`https://another.pinpointhq.com/${path}`),
+      jobIdentityKey(`https://another.pinpointhq.com/${path}`)
     );
   });
   it('keeps distinct ZipRecruiter jid values', () => {
     const url = 'https://www.ziprecruiter.com/c/example/Job/Engineer';
     expect(jobIdentityKey(`${url}?jid=cb717d0c3856c969`)).not.toBe(
-      jobIdentityKey(`${url}?jid=cb717d0c3856c968`),
+      jobIdentityKey(`${url}?jid=cb717d0c3856c968`)
     );
   });
   it('does not merge generic careers links or missing URLs', () => {
@@ -36,17 +36,17 @@ describe('canonical posting identity', () => {
   });
   it('recognizes a job-specific generic URL and removes only known tracking', () => {
     const a = jobIdentityKey(
-      'https://careers.example.com/jobs/12345?foo=1&utm_source=x',
+      'https://careers.example.com/jobs/12345?foo=1&utm_source=x'
     );
     expect(a).not.toBeNull();
     expect(a).toBe(
-      jobIdentityKey('https://careers.example.com/jobs/12345?foo=1'),
+      jobIdentityKey('https://careers.example.com/jobs/12345?foo=1')
     );
     expect(a).not.toBe(
-      jobIdentityKey('https://careers.example.com/jobs/12345?foo=2'),
+      jobIdentityKey('https://careers.example.com/jobs/12345?foo=2')
     );
     expect(a).not.toBe(
-      jobIdentityKey('https://careers.example.com/jobs/12346?foo=1'),
+      jobIdentityKey('https://careers.example.com/jobs/12346?foo=1')
     );
   });
   it('recognizes listing IDs from the other observed job platforms', () => {
@@ -80,6 +80,15 @@ describe('offline repair planning', () => {
     expect(plans[0].duplicates.map((j) => j.id)).toEqual(['a']);
     expect(plans[0].blockedReason).toBeNull();
   });
+  it('does not consolidate jobs with tailoring history, and preserves a reserved identity', () => {
+    const identityKey = jobIdentityKey(base.canonicalApplyUrl);
+    const { plans } = planPostingRepair([
+      { ...base, id: 'a', _count: { tailoredResumes: 1 } },
+      { ...base, id: 'b', identityKey, _count: { tailoredResumes: 0 } },
+    ]);
+    expect(plans[0].blockedReason).toBe('tailored resume history exists');
+    expect(plans[0].survivor.id).toBe('b');
+  });
   it('blocks deletion if multiple requirement records exist', () => {
     const { plans } = planPostingRepair([
       { ...base, id: 'a', requirements: { jobPostingId: 'a' } },
@@ -93,7 +102,7 @@ describe('offline repair planning', () => {
       { ...base, id: 'b', description: 'Different job description' },
     ]);
     expect(plans[0].blockedReason).toBe(
-      'different employer, title or description',
+      'different employer, title or description'
     );
   });
   it('keeps generic careers URLs unkeyed', () => {

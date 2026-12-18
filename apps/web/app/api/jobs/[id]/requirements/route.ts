@@ -6,7 +6,7 @@ import { authorized } from '../../../_lib/auth';
 import { aiModel, extractJson, verifyEvidence } from '../../../_lib/ai';
 
 export const runtime = 'nodejs';
-const VERSION = '1';
+import { REQUIREMENTS_VERSION as VERSION } from '../../../_lib/job-requirements';
 const categories = [
   'required_skill',
   'preferred_skill',

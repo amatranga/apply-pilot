@@ -17,3 +17,4 @@ export {
   jobIdentityKey,
   planPostingRepair,
 } from './job-identity';
+export * from './resume-tailoring';

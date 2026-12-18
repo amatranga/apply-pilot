@@ -16,7 +16,9 @@ async function main() {
       firstSeenAt: true,
       lastSeenAt: true,
       requirements: { select: { jobPostingId: true } },
-      _count: { select: { sources: true, evaluations: true } },
+      _count: {
+        select: { sources: true, evaluations: true, tailoredResumes: true },
+      },
     },
     orderBy: [{ firstSeenAt: 'asc' }, { id: 'asc' }],
   });
@@ -53,7 +55,7 @@ async function main() {
         sourcesToMove: duplicates.reduce((n, job) => n + job._count.sources, 0),
         duplicateEvaluationsToRemove: duplicates.reduce(
           (n, job) => n + job._count.evaluations,
-          0,
+          0
         ),
       });
     }
@@ -74,13 +76,13 @@ async function main() {
           identityKey,
           firstSeenAt: new Date(
             Math.min(
-              ...[survivor, ...duplicates].map((j) => j.firstSeenAt.getTime()),
-            ),
+              ...[survivor, ...duplicates].map((j) => j.firstSeenAt.getTime())
+            )
           ),
           lastSeenAt: new Date(
             Math.max(
-              ...[survivor, ...duplicates].map((j) => j.lastSeenAt.getTime()),
-            ),
+              ...[survivor, ...duplicates].map((j) => j.lastSeenAt.getTime())
+            )
           ),
         },
       });
@@ -95,7 +97,7 @@ async function main() {
     duplicateGroups: duplicateGroups.length,
     duplicateRows: duplicateGroups.reduce(
       (n, plan) => n + plan.duplicates.length,
-      0,
+      0
     ),
     skippedGroupsNeedingReview: skipped,
     merged,

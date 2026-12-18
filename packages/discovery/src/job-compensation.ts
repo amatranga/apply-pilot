@@ -41,7 +41,7 @@ function currency(value: string | null | undefined): string | null {
 export function annualUsdSalary(
   value: number | null | undefined,
   code: string | null | undefined,
-  unit: string | null | undefined,
+  unit: string | null | undefined
 ): number | null {
   const valid = amount(value);
   return valid !== null && currency(code) === 'USD' && period(unit) === 'YEAR'
@@ -65,26 +65,26 @@ const rangePattern = new RegExp(
     ')(?:\\s*(?:[-–—]|\\bto\\b)\\s*(' +
     amountPattern +
     '))?',
-  'gi',
+  'gi'
 );
 
 function parsePay(
   text: string,
   source: Source,
-  country: string | null,
+  country: string | null
 ): ParsedPay | null {
   // Salary strings may be unit-only rates; descriptions must be explicitly compensation-related.
   if (
     source === 'description' &&
     !/^(?:[-•*]\s*)?(?:(?:the|our|this role's|expected|estimated|target|annual|yearly|hourly|monthly|weekly|daily|base|starting|total|U\.S\.)\s+)*(?:salary|base pay|base compensation|pay range|compensation(?: range)?|total compensation|on[- ]target earnings|ote|hourly rate|annual pay|hourly pay)\b/i.test(
-      text,
+      text
     )
   )
     return null;
   const units: PayPeriod[] = [];
   if (
     /\b(?:annual(?:ly)?|yearly|per year|per annum|a year)\b|\/\s*(?:yr|year)\b/i.test(
-      text,
+      text
     )
   )
     units.push('YEAR');
@@ -106,8 +106,8 @@ function parsePay(
   // With no currency marker, accept only a provider salary string or a labeled amount with a period.
   const codes = unique(
     [...text.matchAll(new RegExp('\\b(' + codePattern + ')\\b', 'gi'))].map(
-      (x) => x[1].toUpperCase(),
-    ),
+      (x) => x[1].toUpperCase()
+    )
   );
   if (/US\$/i.test(text)) codes.push('USD');
   if (/\b(?:CA|C)\$/i.test(text)) codes.push('CAD');
@@ -127,15 +127,10 @@ function parsePay(
     !distinctCodes.length &&
     /\$/.test(text) &&
     ['US', 'USA', 'UNITED STATES'].includes(
-      country?.trim().toUpperCase() ?? '',
+      country?.trim().toUpperCase() ?? ''
     );
   const curr = distinctCodes[0] ?? (inferred ? 'USD' : null);
-  if (
-    source === 'description' &&
-    !curr &&
-    !/[\$€£]/.test(text) &&
-    !units.length
-  )
+  if (source === 'description' && !curr && !/[$€£]/.test(text) && !units.length)
     return null;
   if (/%|\b(?:percent|percentage)\b/i.test(text)) return null;
   const a = amount(Number(m[2].replaceAll(',', '')) * (m[3] ? 1000 : 1));
@@ -184,7 +179,7 @@ function sameBounds(a: ParsedPay, b: ParsedPay) {
 
 export function extractSalary(
   input: MetadataInput,
-  warnings: string[],
+  warnings: string[]
 ): Pay | null {
   const p = input.provider;
   const descriptionClaims = lines(input.description ?? '')
@@ -205,7 +200,7 @@ export function extractSalary(
       (unit && salaryString.period && unit !== salaryString.period);
     if (disagreement) {
       warnings.push(
-        'Conflicting provider salary currency or period; annual USD salary withheld.',
+        'Conflicting provider salary currency or period; annual USD salary withheld.'
       );
       const pay = reportedPay(salaryString);
       return {
@@ -218,7 +213,7 @@ export function extractSalary(
             JSON.stringify({
               currency: p.salaryCurrency,
               period: p.salaryPeriod,
-            }),
+            })
           ),
         ],
       };
@@ -236,7 +231,7 @@ export function extractSalary(
             JSON.stringify({
               currency: p.salaryCurrency,
               period: p.salaryPeriod,
-            }),
+            })
           ),
         ],
       };
@@ -258,7 +253,7 @@ export function extractSalary(
                 max: p?.maxSalary,
                 currency: p?.salaryCurrency,
                 period: p?.salaryPeriod,
-              }),
+              })
             ),
           ],
         }
@@ -310,18 +305,18 @@ export function extractSalary(
   // A conflicting source should not silently create an annual salary exclusion.
   const relevant = candidates.filter((x) => !x.nonBase);
   const conflict = relevant.some((a, i) =>
-    relevant.slice(i + 1).some((b) => !sameBounds(a, b)),
+    relevant.slice(i + 1).some((b) => !sameBounds(a, b))
   );
   const preferred = candidates.find(comparable) ?? candidates[0];
   const chosen = {
     ...preferred,
     min: relevant.some(
-      (x) => x.min === null && x.max !== null && x.max === preferred.max,
+      (x) => x.min === null && x.max !== null && x.max === preferred.max
     )
       ? null
       : preferred.min,
     max: relevant.some(
-      (x) => x.max === null && x.min !== null && x.min === preferred.min,
+      (x) => x.max === null && x.min !== null && x.min === preferred.min
     )
       ? null
       : preferred.max,
@@ -339,22 +334,22 @@ export function extractSalary(
   // If the JD describes this same amount as estimated/total/variable compensation,
   // a provider's unqualified salary must not become a hard base-salary exclusion.
   const ambiguousBase = candidates.some(
-    (x) => x.nonBase && sameBounds(x, chosen),
+    (x) => x.nonBase && sameBounds(x, chosen)
   );
   const isComparable = comparable(chosen) && !ambiguousBase;
   if (ambiguousBase)
     warnings.push(
-      'Reported compensation may not be base salary; annual base salary withheld.',
+      'Reported compensation may not be base salary; annual base salary withheld.'
     );
   if (!isComparable && !ambiguousBase)
     warnings.push(
       isNonBase
         ? 'Reported compensation may not be base salary.'
-        : 'Salary found but currency or pay period is not comparable annual USD.',
+        : 'Salary found but currency or pay period is not comparable annual USD.'
     );
   if (chosen.currencyInferred)
     warnings.push(
-      'USD inferred from the dollar symbol and explicit US job country (not the search country).',
+      'USD inferred from the dollar symbol and explicit US job country (not the search country).'
     );
   return {
     ...pay,

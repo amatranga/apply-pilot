@@ -73,6 +73,7 @@ model JobPosting {
   sources JobSourceRecord[]
   evaluations JobEvaluation[]
   requirements JobRequirements?
+  tailoredResumes TailoredResume[]
   @@index([postedAt])
 }
 model JobSourceRecord {
@@ -108,6 +109,7 @@ model CandidateProfile {
   projects Project[]
   certifications Certification[]
   resumes ResumeTemplate[]
+  tailoredResumes TailoredResume[]
 }
 
 model JobEvaluation {
@@ -225,4 +227,31 @@ model JobRequirements {
   usage Json?
   durationMs Int
   extractedAt DateTime @default(now())
+}
+
+model TailoredResume {
+  id String @id @default(cuid())
+  jobPostingId String
+  profileId String
+  // Historical template identity is deliberately a snapshot, not a live FK.
+  templateId String
+  templateName String
+  inputHash String
+  generatorVersion String
+  model String
+  snapshot Json
+  plan Json
+  resumeText String
+  contactLine String @default("")
+  acceptedRewriteIds String[] @default([])
+  usage Json?
+  durationMs Int
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  approvedAt DateTime?
+  jobPosting JobPosting @relation(fields: [jobPostingId], references: [id], onDelete: Restrict)
+  profile CandidateProfile @relation(fields: [profileId], references: [id], onDelete: Cascade)
+
+  @@unique([jobPostingId, profileId, templateId, inputHash])
+  @@index([profileId, jobPostingId, createdAt])
 }

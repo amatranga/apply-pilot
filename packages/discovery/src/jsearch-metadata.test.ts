@@ -39,8 +39,8 @@ describe('JSearch metadata integration', () => {
               },
             ],
           },
-        }),
-      ),
+        })
+      )
     );
     const [job] = await new JSearchAdapter('fixture-key', fetcher).search({
       keywords: 'Software Engineer',
@@ -77,8 +77,8 @@ describe('JSearch metadata integration', () => {
               { job_id: 'b', job_title: 'Engineer', employer_name: 'Other' },
             ],
           },
-        }),
-      ),
+        })
+      )
     );
     const jobs = await new JSearchAdapter('fixture-key', fetcher).search({
       keywords: 'Engineer',
