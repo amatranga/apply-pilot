@@ -1,6 +1,8 @@
 import type { JobMetadata as Metadata } from '@applypilot/discovery';
 
-type Props = { metadata?: Metadata | null };
+import PersistentDetails from '../PersistentDetails';
+
+type Props = { id: string; metadata?: Metadata | null };
 
 const sourceLabels = {
   provider: 'Provider field',
@@ -42,12 +44,12 @@ function payText(pay: NonNullable<Metadata['salary']>) {
   return `${range} ${pay.currency ?? '(currency unspecified)'}${pay.period ? ` / ${pay.period.toLowerCase()}` : ' (period unspecified)'}`;
 }
 
-export default function JobMetadata({ metadata }: Props) {
+export default function JobMetadata({ id, metadata }: Props) {
   if (!metadata) {
     return <p>Metadata evidence unavailable for this older posting.</p>;
   }
   return (
-    <details>
+    <PersistentDetails stateKey={`job:${id}:metadata`}>
       <summary>Job metadata and evidence</summary>
       <p>Employment: {metadata.employment.value.replaceAll('_', ' ')}</p>
       <Evidence items={metadata.employment.evidence} />
@@ -92,14 +94,14 @@ export default function JobMetadata({ metadata }: Props) {
           'None found in supported vocabulary'}
       </p>
       {metadata.skills.length > 0 && (
-        <details>
+        <PersistentDetails stateKey={`job:${id}:skills`}>
           <summary>Skill evidence</summary>
           <Evidence items={metadata.skills.flatMap((item) => item.evidence)} />
-        </details>
+        </PersistentDetails>
       )}
       {metadata.warnings.map((warning) => (
         <p key={warning}>Note: {warning}</p>
       ))}
-    </details>
+    </PersistentDetails>
   );
 }

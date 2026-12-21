@@ -1,94 +1,56 @@
 'use client';
-import { useState } from 'react';
-import type { JobMetadata } from '@applypilot/discovery';
-import ApiTokenInput from '../components/ApiTokenInput';
+
 import CandidateProfileEditor from '../components/discover/CandidateProfileEditor';
 import SearchForm from '../components/discover/SearchForm';
 import SavedSearches from '../components/discover/SavedSearches';
 import DiscoveredJobs from '../components/discover/DiscoveredJobs';
 import useApiToken from '../hooks/useApiToken';
-
-type SavedSearch = {
-  id: string;
-  name: string;
-  enabled: boolean;
-  intervalMinutes: number;
-  nextRunAt: string | null;
-  query: {
-    keywords: string;
-    postedWithinHours: number;
-  };
-};
-
-type Run = {
-  id: string;
-  status: string;
-  jobsFound: number;
-  jobsNew: number;
-  error: string | null;
-  createdAt: string;
-};
-
-type FilterEvaluation = {
-  eligible: boolean;
-  reasons: Array<{ code: string; message: string }>;
-  unknowns: Array<{ code: string; message: string }>;
-};
-
-type MatchResult = {
-  score: number;
-  factors: Array<{
-    code: string;
-    points: number;
-    maximum: number;
-    explanation: string;
-  }>;
-  matchedSkills: string[];
-  missingSkills: string[];
-  warnings: string[];
-};
-
-type Job = {
-  id: string;
-  title: string;
-  company: string;
-  location: string | null;
-  postedAt: string | null;
-  canonicalApplyUrl: string | null;
-  employmentType: string;
-  salaryMinUsd: number | null;
-  salaryMaxUsd: number | null;
-  metadata?: JobMetadata | null;
-  evaluation: FilterEvaluation | null;
-  match: MatchResult | null;
-  evidenceCoverage: number | null;
-};
+import { useUiState } from '../contexts/AppProviders';
+import { useApiCache, useCached } from '../hooks/useApiCache';
+import {
+  keys,
+  isJobs,
+  isRuns,
+  isRequirements,
+  isTailoring,
+} from '../lib/cache-keys';
+import type { SavedSearch, JobsResponse } from '../lib/discovery-types';
 
 export default function Home() {
-  const [keywords, setKeywords] = useState('Software Engineer');
-  const [hours, setHours] = useState(24);
-  const [token, setToken] = useApiToken();
-  const [savedSearches, setSavedSearches] = useState<SavedSearch[]>([]);
-  const [runs, setRuns] = useState<Record<string, Run[]>>({});
-  const [intervalMinutes, setIntervalMinutes] = useState(1440);
-  const [jobs, setJobs] = useState<Job[]>([]);
-  const [page, setPage] = useState(1);
-  const [total, setTotal] = useState(0);
-  const [pendingCount, setPendingCount] = useState(0);
-  const [showExcluded, setShowExcluded] = useState(false);
-  const [profileConfigured, setProfileConfigured] = useState(false);
-  const [message, setMessage] = useState('');
-  const headers = () => ({
-    'Content-Type': 'application/json',
-    Authorization: `Bearer ${token}`,
-  });
+  const [token] = useApiToken();
+  const [keywords, setKeywords] = useUiState(
+    'discover:keywords',
+    'Software Engineer'
+  );
+  const [hours, setHours] = useUiState('discover:hours', 24);
+  const [intervalMinutes, setIntervalMinutes] = useUiState(
+    'discover:interval',
+    1440
+  );
+  const [page, setPage] = useUiState('discover:page', 1);
+  const [showExcluded, setShowExcluded] = useUiState(
+    'discover:showExcluded',
+    false
+  );
+  const [message, setMessage] = useUiState('discover:message', '');
+  const [busy, setBusy] = useUiState('discover:busy', false);
+  const searches = useCached<{ searches: SavedSearch[] }>(keys.searches);
+  const jobPage = useCached<JobsResponse>(keys.jobs(page));
+  const previousPage = useCached<JobsResponse>(
+    keys.jobs(Math.max(1, page - 1))
+  );
+  const nextPageCache = useCached<JobsResponse>(keys.jobs(page + 1));
+  const api = useApiCache();
 
+  async function loadSearches() {
+    await api.load<{ searches: SavedSearch[] }>(keys.searches);
+  }
   async function search() {
+    setBusy(true);
     setMessage('Creating search...');
     try {
-      const created = await fetch('/api/searches', {
+      const created = await api.request<{ id: string }>('/api/searches', {
         method: 'POST',
-        headers: headers(),
         body: JSON.stringify({
           name: `${keywords} - ${hours}h`,
           intervalMinutes,
@@ -101,124 +63,87 @@ export default function Home() {
           },
         }),
       });
-
-      if (!created.ok) throw new Error(await created.text());
-
-      const { id } = await created.json();
-      const run = await fetch(`/api/searches/${id}/run`, {
-        method: 'POST',
-        headers: headers(),
-      });
-
-      if (!run.ok) throw new Error(await run.text());
-
-      setMessage('Queued. Wait for the worker, then click Refresh jobs.');
-
-      await loadSearches();
+      // The search exists even if queuing it fails.
+      await api.invalidate((key) => key === keys.searches);
+      try {
+        await api.request(
+          `/api/searches/${encodeURIComponent(created.id)}/run`,
+          { method: 'POST' }
+        );
+        await api.invalidate((key) => isJobs(key) || isRuns(key));
+        setMessage('Queued. Wait for the worker, then click Refresh jobs.');
+      } finally {
+        await loadSearches();
+      }
     } catch (error) {
       setMessage(String(error));
+    } finally {
+      setBusy(false);
     }
   }
 
-  async function loadSearches() {
-    const res = await fetch('/api/searches', { headers: headers() });
-
-    if (!res.ok) throw new Error(await res.text());
-
-    setSavedSearches((await res.json()).searches);
-  }
-
   async function toggleSearch(s: SavedSearch) {
-    const res = await fetch(`/api/searches/${s.id}`, {
+    await api.request(`/api/searches/${encodeURIComponent(s.id)}`, {
       method: 'PATCH',
-      headers: headers(),
       body: JSON.stringify({ enabled: !s.enabled }),
     });
-
-    if (!res.ok) throw new Error(await res.text());
-
+    await api.invalidate((key) => key === keys.searches);
     await loadSearches();
   }
 
   async function deleteSearch(id: string) {
-    const res = await fetch(`/api/searches/${id}`, {
+    await api.request(`/api/searches/${encodeURIComponent(id)}`, {
       method: 'DELETE',
-      headers: headers(),
     });
-
-    if (!res.ok) throw new Error(await res.text());
-
-    setSavedSearches((old) => old.filter((search) => search.id !== id));
-    setRuns((old) => {
-      const updated = { ...old };
-      delete updated[id];
-      return updated;
-    });
+    await api.invalidate(
+      (key) => key === keys.searches || key === keys.runs(id)
+    );
+    await loadSearches();
     setMessage('Saved search deleted');
   }
 
   async function runSaved(id: string) {
-    const res = await fetch(`/api/searches/${id}/run`, {
-      method: 'POST',
-      headers: headers(),
-    });
-
-    if (!res.ok) throw new Error(await res.text());
-
-    setMessage('Search queued');
-
-    await loadRuns(id);
+    try {
+      await api.request(`/api/searches/${encodeURIComponent(id)}/run`, {
+        method: 'POST',
+      });
+      setMessage('Search queued');
+    } finally {
+      // A failed queue request may itself have created a FAILED run.
+      await api.invalidate(
+        (key) => isJobs(key) || key === keys.runs(id) || key === keys.searches
+      );
+    }
   }
 
-  async function loadRuns(id: string) {
-    // If history is already expanded, collapse it.
-    if (runs[id] !== undefined) {
-      setRuns((old) => {
-        const updated = { ...old };
-        delete updated[id];
-        return updated;
-      });
+  async function refresh(nextPage = page, force = true) {
+    if (!force && nextPage === page) return;
+    const existing =
+      nextPage === page - 1
+        ? previousPage
+        : nextPage === page + 1
+          ? nextPageCache
+          : undefined;
+    if (!force && existing && !existing.stale) {
+      setPage(nextPage);
       return;
     }
-
-    // Otherwise, fetch and expand history.
-    const res = await fetch(`/api/searches/${id}/runs`, {
-      headers: headers(),
-    });
-
-    if (!res.ok) throw new Error(await res.text());
-
-    const data = await res.json();
-
-    setRuns((old) => ({
-      ...old,
-      [id]: data.runs,
-    }));
-  }
-
-  async function refresh(nextPage = 1) {
+    setBusy(true);
     try {
-      const response = await fetch(`/api/jobs?page=${nextPage}`, {
-        headers: headers(),
-      });
-
-      if (!response.ok) throw new Error(await response.text());
-
-      const data: {
-        jobs: Job[];
-        profileConfigured: boolean;
-        page: number;
-        total: number;
-        pendingCount: number;
-      } = await response.json();
-      setJobs(data.jobs);
+      if (force) {
+        // A job refresh can expose changed descriptions or ranking. Keep
+        // historical panels visible but require a fresh GET before review/export.
+        await api.invalidate(
+          (key) => isJobs(key) || isRequirements(key) || isTailoring(key)
+        );
+      }
+      const data = await api.load<JobsResponse>(keys.jobs(nextPage));
       setPage(data.page);
-      setTotal(data.total);
-      setPendingCount(data.pendingCount);
-      setProfileConfigured(data.profileConfigured);
       setMessage('Jobs refreshed');
     } catch (error) {
       setMessage(String(error));
+    } finally {
+      setBusy(false);
     }
   }
 
@@ -228,12 +153,6 @@ export default function Home() {
       <p>
         Local single-user prototype. Enter the API token from your environment.
       </p>
-
-      <ApiTokenInput token={token} onChange={setToken} />
-
-      <br />
-      <br />
-
       <SearchForm
         keywords={keywords}
         onKeywordsChange={setKeywords}
@@ -242,34 +161,40 @@ export default function Home() {
         intervalMinutes={intervalMinutes}
         onIntervalMinutesChange={setIntervalMinutes}
         onSearch={search}
-        onRefresh={() => refresh()}
+        onRefresh={() => void refresh()}
         message={message}
+        disabled={busy || !token}
       />
-
       <CandidateProfileEditor token={token} />
-
       <SavedSearches
-        savedSearches={savedSearches}
-        runs={runs}
+        token={token}
+        savedSearches={searches?.value.searches ?? []}
+        stale={!!searches?.stale}
+        loaded={!!searches}
         onLoadSearches={loadSearches}
         onToggleSearch={toggleSearch}
         onDeleteSearch={deleteSearch}
         onRunSaved={runSaved}
-        onLoadRuns={loadRuns}
         onError={setMessage}
       />
-
+      {jobPage?.stale && (
+        <p role="status">
+          Job results may be outdated. Refresh jobs when the worker has
+          finished.
+        </p>
+      )}
       <DiscoveredJobs
         token={token}
-        jobs={jobs}
+        jobs={jobPage?.value.jobs ?? []}
         page={page}
-        total={total}
-        pendingCount={pendingCount}
-        profileConfigured={profileConfigured}
+        total={jobPage?.value.total ?? 0}
+        pendingCount={jobPage?.value.pendingCount ?? 0}
+        profileConfigured={jobPage?.value.profileConfigured ?? false}
         showExcluded={showExcluded}
         onShowExcludedChange={setShowExcluded}
-        onPreviousPage={() => refresh(page - 1)}
-        onNextPage={() => refresh(page + 1)}
+        onPreviousPage={() => void refresh(page - 1, false)}
+        onNextPage={() => void refresh(page + 1, false)}
+        busy={busy}
       />
     </main>
   );

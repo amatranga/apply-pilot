@@ -1,6 +1,7 @@
 'use client';
 import type { ReactNode } from 'react';
 import Link from 'next/link';
+import AppProviders from './contexts/AppProviders';
 import { redirect, usePathname } from 'next/navigation';
 
 const routes = [
@@ -30,7 +31,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
             </Link>
           ))}
         </nav>
-        {children}
+        <AppProviders>{children}</AppProviders>
       </body>
     </html>
   );

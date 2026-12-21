@@ -1,114 +1,165 @@
-import { useState } from 'react';
+'use client';
 
-type SavedSearch = {
-  id: string;
-  name: string;
-  enabled: boolean;
-  intervalMinutes: number;
-  nextRunAt: string | null;
-  query: {
-    keywords: string;
-    postedWithinHours: number;
-  };
-};
-
-type Run = {
-  id: string;
-  status: string;
-  jobsFound: number;
-  jobsNew: number;
-  error: string | null;
-  createdAt: string;
-};
+import { useUiState } from '../../contexts/AppProviders';
+import { useApiCache, useCached } from '../../hooks/useApiCache';
+import { keys } from '../../lib/cache-keys';
+import type { SavedSearch, Run } from '../../lib/discovery-types';
 
 interface SavedSearchesProps {
+  token: string;
   savedSearches: SavedSearch[];
-  runs: Record<string, Run[]>;
+  stale: boolean;
+  loaded: boolean;
   onLoadSearches: () => Promise<void>;
   onToggleSearch: (search: SavedSearch) => Promise<void>;
   onDeleteSearch: (id: string) => Promise<void>;
   onRunSaved: (id: string) => Promise<void>;
-  onLoadRuns: (id: string) => Promise<void>;
   onError: (error: string) => void;
 }
 
-export default function SavedSearches({
-  savedSearches,
-  runs,
-  onLoadSearches,
+function SearchRow({
+  search: s,
   onToggleSearch,
-  onRunSaved,
   onDeleteSearch,
-  onLoadRuns,
+  onRunSaved,
   onError,
-}: SavedSearchesProps) {
-  const [deleting, setDeleting] = useState<string[]>([]);
-
-  async function deleteSearch(search: SavedSearch) {
-    if (
-      !window.confirm(
-        `Delete "${search.name}"? Discovered jobs and history will be retained.`
-      )
-    )
-      return;
-    setDeleting((old) => [...old, search.id]);
+}: {
+  search: SavedSearch;
+  onToggleSearch: SavedSearchesProps['onToggleSearch'];
+  onDeleteSearch: SavedSearchesProps['onDeleteSearch'];
+  onRunSaved: SavedSearchesProps['onRunSaved'];
+  onError: SavedSearchesProps['onError'];
+}) {
+  const [open, setOpen] = useUiState(`search:${s.id}:history-open`, false);
+  const [busy, setBusy] = useUiState(`search:${s.id}:busy`, false);
+  const history = useCached<{ runs: Run[] }>(keys.runs(s.id));
+  const api = useApiCache();
+  async function operate(action: () => Promise<void>) {
+    setBusy(true);
     try {
-      await onDeleteSearch(search.id);
-    } catch (error) {
-      onError(String(error));
+      await action();
+    } catch (e) {
+      onError(String(e));
     } finally {
-      setDeleting((old) => old.filter((id) => id !== search.id));
+      setBusy(false);
     }
   }
+  async function refreshHistory() {
+    await api.load<{ runs: Run[] }>(keys.runs(s.id));
+  }
+  return (
+    <li>
+      <strong>{s.name}</strong>— {s.enabled ? 'Enabled' : 'Paused'}— every{' '}
+      {s.intervalMinutes} minutes — next{' '}
+      {s.nextRunAt ? new Date(s.nextRunAt).toLocaleString() : 'not scheduled'}{' '}
+      <button
+        disabled={busy}
+        onClick={() => void operate(() => onToggleSearch(s))}
+      >
+        {s.enabled ? 'Pause' : 'Resume'}
+      </button>{' '}
+      <button
+        disabled={busy || !s.enabled}
+        onClick={() =>
+          void operate(async () => {
+            await onRunSaved(s.id);
+            setOpen(true);
+            await refreshHistory();
+          })
+        }
+      >
+        Run now
+      </button>{' '}
+      <button
+        disabled={busy}
+        aria-expanded={open}
+        onClick={() => {
+          setOpen(!open);
+          if (!open && (!history || history.stale))
+            void operate(refreshHistory);
+        }}
+      >
+        {open ? 'Hide History' : 'History'}
+      </button>{' '}
+      <button
+        disabled={busy}
+        onClick={() => {
+          if (
+            window.confirm(
+              `Delete "${s.name}"? Discovered jobs and history will be retained.`
+            )
+          )
+            void operate(() => onDeleteSearch(s.id));
+        }}
+      >
+        Delete
+      </button>
+      {open && (
+        <>
+          <button disabled={busy} onClick={() => void operate(refreshHistory)}>
+            Refresh history
+          </button>
+          {history?.stale && <p>History may be outdated.</p>}
+          <ul>
+            {(history?.value.runs ?? []).map((r) => (
+              <li key={r.id}>
+                {r.status}— {r.jobsFound} found, {r.jobsNew} new{' '}
+                {r.error && `— ${r.error}`}
+              </li>
+            ))}
+          </ul>
+          {history && !history.value.runs.length && <p>No runs yet.</p>}
+        </>
+      )}
+    </li>
+  );
+}
 
+export default function SavedSearches({
+  token,
+  savedSearches,
+  stale,
+  loaded,
+  onLoadSearches,
+  onToggleSearch,
+  onDeleteSearch,
+  onRunSaved,
+  onError,
+}: SavedSearchesProps) {
+  const [busy, setBusy] = useUiState('searches:busy', false);
   return (
     <>
       <h2>Saved searches</h2>
-      <button onClick={() => onLoadSearches().catch((e) => onError(String(e)))}>
-        Load saved searches
+      <button
+        disabled={!token || busy}
+        onClick={async () => {
+          setBusy(true);
+          try {
+            await onLoadSearches();
+          } catch (e) {
+            onError(String(e));
+          } finally {
+            setBusy(false);
+          }
+        }}
+      >
+        {busy
+          ? 'Loading…'
+          : loaded
+            ? 'Refresh saved searches'
+            : 'Load saved searches'}
       </button>
+      {stale && <p>Saved searches may be outdated.</p>}
       <ul>
         {savedSearches.map((s) => (
-          <li key={s.id}>
-            <strong>{s.name}</strong>— {s.enabled ? 'Enabled' : 'Paused'}— every{' '}
-            {s.intervalMinutes} minutes — next{' '}
-            {s.nextRunAt
-              ? new Date(s.nextRunAt).toLocaleString()
-              : 'not scheduled'}{' '}
-            <button
-              disabled={deleting.includes(s.id)}
-              onClick={() => onToggleSearch(s).catch((e) => onError(String(e)))}
-            >
-              {s.enabled ? 'Pause' : 'Resume'}
-            </button>{' '}
-            <button
-              disabled={!s.enabled || deleting.includes(s.id)}
-              onClick={() => onRunSaved(s.id).catch((e) => onError(String(e)))}
-            >
-              Run now
-            </button>{' '}
-            <button
-              onClick={() => onLoadRuns(s.id).catch((e) => onError(String(e)))}
-              disabled={deleting.includes(s.id)}
-              aria-expanded={runs[s.id] !== undefined}
-            >
-              {runs[s.id] !== undefined ? 'Hide History' : 'History'}
-            </button>{' '}
-            <button
-              disabled={deleting.includes(s.id)}
-              onClick={() => void deleteSearch(s)}
-            >
-              {deleting.includes(s.id) ? 'Deleting...' : 'Delete'}
-            </button>
-            <ul>
-              {(runs[s.id] ?? []).map((r) => (
-                <li key={r.id}>
-                  {r.status}— {r.jobsFound} found,
-                  {r.jobsNew} new {r.error && `— ${r.error}`}
-                </li>
-              ))}
-            </ul>
-          </li>
+          <SearchRow
+            key={s.id}
+            search={s}
+            onToggleSearch={onToggleSearch}
+            onDeleteSearch={onDeleteSearch}
+            onRunSaved={onRunSaved}
+            onError={onError}
+          />
         ))}
       </ul>
     </>

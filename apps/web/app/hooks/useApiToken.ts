@@ -1,16 +1,8 @@
 'use client';
 
-import { useState } from 'react';
-
-let apiTokenMemory = '';
+import { useSession } from '../contexts/AppProviders';
 
 export default function useApiToken() {
-  const [token, setToken] = useState(apiTokenMemory);
-
-  const updateToken = (nextToken: string) => {
-    apiTokenMemory = nextToken;
-    setToken(nextToken);
-  };
-
-  return [token, updateToken] as const;
+  const { token, setToken } = useSession();
+  return [token, setToken] as const;
 }

@@ -1,6 +1,9 @@
 'use client';
 
-import { useState } from 'react';
+import { useUiState } from '../../contexts/AppProviders';
+import { ApiError, useApiCache, useCached } from '../../hooks/useApiCache';
+import { keys } from '../../lib/cache-keys';
+import PersistentDetails from '../PersistentDetails';
 import type { ResumeSnapshot, TailoringPlan } from '@applypilot/discovery';
 import { renderTailoredResume } from '@applypilot/discovery/resume-render';
 
@@ -42,18 +45,62 @@ export default function ResumeTailoring({
   id: string;
   token: string;
 }) {
-  const [workspace, setWorkspace] = useState<Workspace | null>(null);
-  const [accepted, setAccepted] = useState<string[]>([]);
-  const [contactLine, setContactLine] = useState('');
-  const [acknowledged, setAcknowledged] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState('');
-  const endpoint = `/api/jobs/${encodeURIComponent(id)}/tailoring`;
+  const endpoint = keys.tailoring(id);
+  const api = useApiCache();
+  const cached = useCached<Workspace>(endpoint);
+  const workspace = cached?.value;
   const draft = workspace?.draft;
-  const headers = {
-    Authorization: `Bearer ${token}`,
-    'Content-Type': 'application/json',
+  const [busy, setBusy] = useUiState(`${endpoint}:busy`, false);
+  const [message, setMessage] = useUiState(`${endpoint}:message`, '');
+  type Review = {
+    updatedAt: string;
+    accepted: string[];
+    contactLine: string;
+    acknowledged: boolean;
   };
+  const [reviews, setReviews] = useUiState<Record<string, Review>>(
+    `${endpoint}:reviews`,
+    {}
+  );
+  const originalReview: Review = {
+    updatedAt: draft?.updatedAt ?? '',
+    accepted: draft?.acceptedRewriteIds ?? [],
+    contactLine: draft?.contactLine ?? '',
+    acknowledged: false,
+  };
+  const stored = draft ? reviews[draft.id] : undefined;
+  // Preserve unsaved choices when the draft has not changed on the server.
+  // If another save changed the revision, start from that new saved revision.
+  const review =
+    stored?.updatedAt === draft?.updatedAt && stored ? stored : originalReview;
+  const { accepted, contactLine, acknowledged } = review;
+  function updateReview(update: (previous: Review) => Review) {
+    if (!draft) return;
+    setReviews((old) => {
+      const previous =
+        old[draft.id]?.updatedAt === draft.updatedAt
+          ? old[draft.id]
+          : originalReview;
+      return { ...old, [draft.id]: update(previous) };
+    });
+  }
+  function setAccepted(update: (old: string[]) => string[]) {
+    updateReview((old) => ({
+      ...old,
+      accepted: update(old.accepted),
+      acknowledged: false,
+    }));
+  }
+  function setContactLine(value: string) {
+    updateReview((old) => ({
+      ...old,
+      contactLine: value,
+      acknowledged: false,
+    }));
+  }
+  function setAcknowledged(value: boolean) {
+    updateReview((old) => ({ ...old, acknowledged: value }));
+  }
 
   async function getWorkspace(
     templateId?: string,
@@ -62,26 +109,16 @@ export default function ResumeTailoring({
     const query = new URLSearchParams();
     if (templateId) query.set('templateId', templateId);
     if (draftId) query.set('draftId', draftId);
-    const response = await fetch(`${endpoint}?${query}`, {
-      headers,
-      cache: 'no-store',
-    });
-    const result = await response.json();
-    if (!response.ok)
-      throw new Error(result.error || 'Could not load tailoring');
-    return result;
+    return api.load<Workspace>(endpoint, () =>
+      api.request<Workspace>(`${endpoint}?${query}`)
+    );
   }
-  function applyWorkspace(next: Workspace) {
-    setWorkspace(next);
-    setAccepted(next.draft?.acceptedRewriteIds ?? []);
-    setContactLine(next.draft?.contactLine ?? '');
-    setAcknowledged(false);
-  }
+
   async function load(templateId?: string, draftId?: string) {
     setBusy(true);
     setMessage('');
     try {
-      applyWorkspace(await getWorkspace(templateId, draftId));
+      await getWorkspace(templateId, draftId);
     } catch (err) {
       setMessage(String(err));
     } finally {
@@ -92,26 +129,30 @@ export default function ResumeTailoring({
     setBusy(true);
     setMessage('');
     try {
-      const response = await fetch(endpoint, {
-        method,
-        headers,
-        body: JSON.stringify(body),
-      });
-      const result = await response.json();
-      if (!response.ok) {
-        if (response.status === 409) {
-          applyWorkspace(
-            await getWorkspace(
-              workspace?.selectedTemplateId ?? undefined,
-              draft?.id
-            )
-          );
+      const result = await api.request<{ draft: Draft; cached?: boolean }>(
+        endpoint,
+        {
+          method,
+          body: JSON.stringify(body),
         }
-        throw new Error(result.error || 'Could not save tailoring');
-      }
-      applyWorkspace(
-        await getWorkspace(result.draft.templateId, result.draft.id)
       );
+      await api.invalidate((key) => key === endpoint);
+      try {
+        await getWorkspace(result.draft.templateId, result.draft.id);
+        // A completed review mutation must not inherit an old acknowledgement
+        // even if the server timestamp happens to be the same.
+        if (method === 'PATCH')
+          setReviews((old) => {
+            const next = { ...old };
+            delete next[result.draft.id];
+            return next;
+          });
+      } catch (err) {
+        setMessage(
+          `Saved on server; refresh tailoring workspace: ${String(err)}`
+        );
+        return;
+      }
       setMessage(
         method === 'POST'
           ? result.cached
@@ -120,6 +161,17 @@ export default function ResumeTailoring({
           : 'Review saved.'
       );
     } catch (err) {
+      if (err instanceof ApiError && err.status === 409) {
+        await api.invalidate((key) => key === endpoint);
+        try {
+          await getWorkspace(
+            workspace?.selectedTemplateId ?? undefined,
+            draft?.id
+          );
+        } catch {
+          /* leave stale */
+        }
+      }
       setMessage(String(err));
     } finally {
       setBusy(false);
@@ -132,7 +184,7 @@ export default function ResumeTailoring({
     try {
       // Recheck eligibility for export, rather than downloading an obsolete local copy.
       const next = await getWorkspace(draft.templateId, draft.id);
-      applyWorkspace(next);
+      api.signal.throwIfAborted();
       if (!next.current || !next.draft?.approvedAt)
         throw new Error('Only a current, approved draft can be exported.');
       const file = new Blob([next.draft.resumeText], {
@@ -166,14 +218,19 @@ export default function ResumeTailoring({
       ? draft.resumeText
       : renderTailoredResume(draft.snapshot, draft.plan, accepted, contactLine)
     : '';
-  const editable = !!draft && workspace?.current && !draft.approvedAt && !busy;
+  const editable =
+    !!draft &&
+    workspace?.current &&
+    !cached?.stale &&
+    !draft.approvedAt &&
+    !busy;
   const selectedFacts =
     draft?.plan.selections.map((selection) => ({
       selection,
       fact: draft.snapshot.facts.find((f) => f.id === selection.factId)!,
     })) ?? [];
   return (
-    <details>
+    <PersistentDetails stateKey={endpoint}>
       <summary>Tailor resume</summary>
       <section
         aria-label="Resume tailoring"
@@ -190,6 +247,13 @@ export default function ResumeTailoring({
             : 'Load tailoring workspace'}
         </button>
         <p role="status">{busy ? 'Processing…' : message}</p>
+        {cached?.stale && (
+          <p role="alert">
+            Tailoring inputs may have changed. Refresh tailoring workspace
+            before generating, approving, reopening or downloading. Unsaved
+            review choices are retained.
+          </p>
+        )}
         {workspace && (
           <>
             <label>
@@ -219,7 +283,10 @@ export default function ResumeTailoring({
             </p>
             <button
               disabled={
-                busy || !workspace.ready || !workspace.selectedTemplateId
+                busy ||
+                cached?.stale ||
+                !workspace.ready ||
+                !workspace.selectedTemplateId
               }
               onClick={() =>
                 void mutate('POST', {
@@ -273,7 +340,10 @@ export default function ResumeTailoring({
                   Quotations confirm source text, not that you meet a
                   requirement.
                 </p>
-                <details open>
+                <PersistentDetails
+                  stateKey={`${endpoint}:${draft.id}:alignment`}
+                  initiallyOpen
+                >
                   <summary>Requirement-to-evidence alignment</summary>
                   <ul>
                     {draft.snapshot.requirements.map((r) => {
@@ -306,8 +376,11 @@ export default function ResumeTailoring({
                       );
                     })}
                   </ul>
-                </details>
-                <details open>
+                </PersistentDetails>
+                <PersistentDetails
+                  stateKey={`${endpoint}:${draft.id}:wording`}
+                  initiallyOpen
+                >
                   <summary>Review wording and source evidence</summary>
                   {draft.plan.warnings.map((warning, i) => (
                     <p key={i} role="alert">
@@ -323,9 +396,10 @@ export default function ResumeTailoring({
                     </p>
                   )}
                   {selectedFacts.map(({ selection, fact }) => (
-                    <details
+                    <PersistentDetails
                       key={fact.id}
-                      open={selection.rewrite ? true : undefined}
+                      stateKey={`${endpoint}:${draft.id}:fact:${fact.id}`}
+                      initiallyOpen={!!selection.rewrite}
                     >
                       <summary>
                         {fact.label} — {fact.kind}
@@ -367,17 +441,17 @@ export default function ResumeTailoring({
                           </div>
                         ))}
                       </dl>
-                    </details>
+                    </PersistentDetails>
                   ))}
-                </details>
-                <details>
+                </PersistentDetails>
+                <PersistentDetails stateKey={`${endpoint}:${draft.id}:master`}>
                   <summary>Compare master resume</summary>
                   <pre
                     style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}
                   >
                     {draft.snapshot.template.content}
                   </pre>
-                </details>
+                </PersistentDetails>
                 <label style={{ display: 'block', margin: '0.75rem 0' }}>
                   Contact line (optional, not sent to AI)
                   <input
@@ -440,13 +514,13 @@ export default function ResumeTailoring({
                 {draft.approvedAt && (
                   <p>
                     <button
-                      disabled={busy || !workspace.current}
+                      disabled={busy || cached?.stale || !workspace.current}
                       onClick={() => void download()}
                     >
                       Download approved resume (.txt)
                     </button>{' '}
                     <button
-                      disabled={busy || !workspace.current}
+                      disabled={busy || cached?.stale || !workspace.current}
                       onClick={() =>
                         void mutate('PATCH', {
                           action: 'reopen',
@@ -463,6 +537,6 @@ export default function ResumeTailoring({
           </>
         )}
       </section>
-    </details>
+    </PersistentDetails>
   );
 }
