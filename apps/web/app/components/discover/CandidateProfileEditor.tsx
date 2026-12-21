@@ -1,6 +1,8 @@
 'use client';
 
-import { useState } from 'react';
+import { useUiState } from '../../contexts/AppProviders';
+import { useApiCache, useCached } from '../../hooks/useApiCache';
+import { keys, affectedByProfile } from '../../lib/cache-keys';
 import type { CandidateProfileInput } from '../../api/_lib/candidate-profile';
 
 const initial: CandidateProfileInput = {
@@ -39,7 +41,11 @@ function ListField({
   value: string[];
   onChange: (value: string[]) => void;
 }) {
-  const [draft, setDraft] = useState(() => value.join('\n'));
+  const [drafts, setDrafts] = useUiState<Record<string, string>>(
+    'profile:list-drafts',
+    {}
+  );
+  const draft = drafts[label] ?? value.join('\n');
 
   return (
     <label style={{ display: 'block', margin: '0.6rem 0' }}>
@@ -53,7 +59,7 @@ function ListField({
         value={draft}
         onChange={(e) => {
           const next = e.target.value;
-          setDraft(next);
+          setDrafts((old) => ({ ...old, [label]: next }));
           onChange(fromLines(next));
         }}
       />
@@ -62,25 +68,32 @@ function ListField({
 }
 
 export default function CandidateProfileEditor({ token }: { token: string }) {
-  const [profile, setProfile] = useState<CandidateProfileInput>(initial);
-  const [message, setMessage] = useState('');
-  const [loaded, setLoaded] = useState(false);
-  const [editing, setEditing] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const headers = () => ({
-    'Content-Type': 'application/json',
-    Authorization: `Bearer ${token}`,
-  });
+  const api = useApiCache();
+  const cached = useCached<ProfileResponse>(keys.profile);
+  const loaded = cached !== undefined;
+  const [profile, setProfile] = useUiState<CandidateProfileInput>(
+    'profile:draft',
+    initial
+  );
+  const [, setListDrafts] = useUiState<Record<string, string>>(
+    'profile:list-drafts',
+    {}
+  );
+  const [message, setMessage] = useUiState('profile:message', '');
+  const [editing, setEditing] = useUiState('profile:editing', false);
+  const [busy, setBusy] = useUiState('profile:busy', false);
+
+  function startEditing(value: CandidateProfileInput | null) {
+    setProfile(value ?? initial);
+    setListDrafts({});
+    setEditing(true);
+  }
 
   async function load() {
     setBusy(true);
     try {
-      const response = await fetch('/api/profile', { headers: headers() });
-      if (!response.ok) throw new Error(await response.text());
-      const data: ProfileResponse = await response.json();
-      setProfile(data.profile ?? initial);
-      setLoaded(true);
-      setEditing(true);
+      const data = await api.load<ProfileResponse>(keys.profile);
+      startEditing(data.profile);
       setMessage(data.profile ? 'Profile loaded' : 'No profile saved yet');
     } catch (error) {
       setMessage(String(error));
@@ -92,13 +105,37 @@ export default function CandidateProfileEditor({ token }: { token: string }) {
   async function save() {
     setBusy(true);
     try {
-      const response = await fetch('/api/profile', {
+      const response = await api.request<{
+        profile: CandidateProfileInput;
+        evaluationQueued: boolean;
+      }>('/api/profile', {
         method: 'PUT',
-        headers: headers(),
         body: JSON.stringify(profile),
       });
-      if (!response.ok) throw new Error(await response.text());
-      setMessage('Profile saved');
+      const {
+        name,
+        headline,
+        location,
+        yearsOfExperience,
+        skills,
+        preferences,
+      } = response.profile;
+      await api.write<ProfileResponse>(keys.profile, {
+        profile: {
+          name,
+          headline,
+          location,
+          yearsOfExperience,
+          skills,
+          preferences,
+        },
+      });
+      await api.invalidate(affectedByProfile);
+      setMessage(
+        response.evaluationQueued
+          ? 'Profile saved. Refresh jobs after evaluation completes.'
+          : 'Profile saved; evaluation could not be queued.'
+      );
       setEditing(false);
     } catch (error) {
       setMessage(String(error));
@@ -134,11 +171,18 @@ export default function CandidateProfileEditor({ token }: { token: string }) {
         engine.
       </p>
 
-      {!loaded && (
-        <button disabled={busy || !token} onClick={load}>
-          Load profile
-        </button>
-      )}
+      <button
+        disabled={busy || !token}
+        onClick={() => {
+          if (
+            !editing ||
+            window.confirm('Reload profile and discard unsaved edits?')
+          )
+            void load();
+        }}
+      >
+        {loaded ? 'Refresh profile' : 'Load profile'}
+      </button>
 
       {!loaded ? (
         <p>Load your profile to begin editing.</p>
@@ -301,11 +345,23 @@ export default function CandidateProfileEditor({ token }: { token: string }) {
               onClick={save}
             >
               Save profile
+            </button>{' '}
+            <button
+              disabled={busy}
+              onClick={() => {
+                setEditing(false);
+                setListDrafts({});
+              }}
+            >
+              Cancel
             </button>
           </p>
         </>
       ) : (
-        <button disabled={busy} onClick={() => setEditing(true)}>
+        <button
+          disabled={busy || !token}
+          onClick={() => startEditing(cached?.value.profile ?? null)}
+        >
           Edit profile
         </button>
       )}

@@ -8,6 +8,7 @@ interface SearchFormProps {
   onSearch: () => void;
   onRefresh: () => void;
   message: string;
+  disabled?: boolean;
 }
 
 export default function SearchForm({
@@ -20,6 +21,7 @@ export default function SearchForm({
   onSearch,
   onRefresh,
   message,
+  disabled,
 }: SearchFormProps) {
   return (
     <>
@@ -53,8 +55,12 @@ export default function SearchForm({
           <option value={10080}>Weekly</option>
         </select>
       </label>{' '}
-      <button onClick={onSearch}>Save and queue search</button>{' '}
-      <button onClick={onRefresh}>Refresh jobs</button>
+      <button disabled={disabled} onClick={onSearch}>
+        Save and queue search
+      </button>{' '}
+      <button disabled={disabled} onClick={onRefresh}>
+        Refresh jobs
+      </button>
       <p role="status">{message}</p>
     </>
   );

@@ -1,0 +1,21 @@
+export const keys = {
+  profile: '/api/profile',
+  searches: '/api/searches',
+  runs: (id: string) => `/api/searches/${encodeURIComponent(id)}/runs`,
+  jobs: (page: number) => `/api/jobs?page=${page}`,
+  career: (resumes: boolean) => `career:${resumes ? 'resumes' : 'history'}`,
+  requirements: (id: string) =>
+    `/api/jobs/${encodeURIComponent(id)}/requirements`,
+  tailoring: (id: string) => `/api/jobs/${encodeURIComponent(id)}/tailoring`,
+};
+export const isJobs = (key: string) => key.startsWith('/api/jobs?page=');
+export const isRuns = (key: string) =>
+  /^\/api\/searches\/[^/]+\/runs$/.test(key);
+export const isTailoring = (key: string) =>
+  /^\/api\/jobs\/[^/]+\/tailoring$/.test(key);
+export const isRequirements = (key: string) =>
+  /^\/api\/jobs\/[^/]+\/requirements$/.test(key);
+export const affectedByProfile = (key: string) =>
+  isJobs(key) || isTailoring(key);
+export const affectedByCareer = (resource: string) => (key: string) =>
+  key === keys.career(resource === 'resumes') || isTailoring(key);

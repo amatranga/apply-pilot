@@ -1,5 +1,8 @@
 'use client';
-import { useState } from 'react';
+import { useUiState } from '../../contexts/AppProviders';
+import { useApiCache, useCached } from '../../hooks/useApiCache';
+import { keys } from '../../lib/cache-keys';
+import PersistentDetails from '../PersistentDetails';
 type RecordData = {
   model: string;
   extractedAt: string;
@@ -21,25 +24,28 @@ export default function JobRequirements({
   id: string;
   token: string;
 }) {
-  const [record, setRecord] = useState<RecordData | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState('');
+  type Response = {
+    record: RecordData | null;
+    status: string;
+    cached?: boolean;
+  };
+  const key = keys.requirements(id);
+  const cached = useCached<Response>(key);
+  const record = cached?.value.record;
+  const api = useApiCache();
+  const [busy, setBusy] = useUiState(`${key}:busy`, false);
+  const [message, setMessage] = useUiState(`${key}:message`, '');
   async function load(extract: boolean) {
     setBusy(true);
     setMessage('');
-    setRecord(null);
     try {
-      const res = await fetch(
-        `/api/jobs/${encodeURIComponent(id)}/requirements`,
-        {
-          method: extract ? 'POST' : 'GET',
-          headers: { Authorization: `Bearer ${token}` },
-          cache: 'no-store',
-        }
-      );
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Request failed');
-      setRecord(data.record);
+      const data = extract
+        ? await api.request<Response>(key, { method: 'POST' })
+        : await api.load<Response>(key);
+      if (extract) await api.write(key, data);
+      // Any new extraction / stale observation affects tailoring readiness.
+      if (extract || data.status !== 'current')
+        await api.invalidate((k) => k === keys.tailoring(id));
       setMessage(
         data.status === 'stale'
           ? 'Saved extraction is outdated.'
@@ -56,10 +62,10 @@ export default function JobRequirements({
     }
   }
   return (
-    <details>
+    <PersistentDetails stateKey={key}>
       <summary>Job requirements</summary>
       <button disabled={busy || !token} onClick={() => void load(false)}>
-        Load requirements
+        {cached ? 'Refresh requirements' : 'Load requirements'}
       </button>{' '}
       <button disabled={busy || !token} onClick={() => void load(true)}>
         Extract requirements (AI)
@@ -69,6 +75,11 @@ export default function JobRequirements({
         charges.
       </p>
       <p role="status">{busy ? 'Processing…' : message}</p>
+      {cached?.stale && (
+        <p role="status">
+          Requirements may be outdated; refresh to verify current extraction.
+        </p>
+      )}
       {record && (
         <>
           <p>
@@ -93,6 +104,6 @@ export default function JobRequirements({
           </ul>
         </>
       )}
-    </details>
+    </PersistentDetails>
   );
 }

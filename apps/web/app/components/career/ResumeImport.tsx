@@ -1,5 +1,6 @@
 'use client';
-import { useState } from 'react';
+import { useUiState } from '../../contexts/AppProviders';
+import { useApiCache } from '../../hooks/useApiCache';
 
 type Draft = {
   resource: string;
@@ -14,17 +15,21 @@ export default function ResumeImport({
   reload,
 }: {
   token: string;
-  reload: () => Promise<void>;
+  reload: (resource: string) => Promise<void>;
 }) {
-  const [file, setFile] = useState<File>();
-  const [drafts, setDrafts] = useState<Draft[]>([]);
-  const [edits, setEdits] = useState<string[]>([]);
-  const [saved, setSaved] = useState<number[]>([]);
-  const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState('');
-  const [experience, setExperience] = useState<
+  const api = useApiCache();
+  const [file, setFile] = useUiState<File | undefined>(
+    'resume-import:file',
+    undefined
+  );
+  const [drafts, setDrafts] = useUiState<Draft[]>('resume-import:drafts', []);
+  const [edits, setEdits] = useUiState<string[]>('resume-import:edits', []);
+  const [saved, setSaved] = useUiState<number[]>('resume-import:saved', []);
+  const [busy, setBusy] = useUiState('resume-import:busy', false);
+  const [message, setMessage] = useUiState('resume-import:message', '');
+  const [experience, setExperience] = useUiState<
     { id: string; employer: string; title: string }[]
-  >([]);
+  >('resume-import:experience', []);
 
   async function extract() {
     if (!file) return;
@@ -35,13 +40,14 @@ export default function ResumeImport({
     try {
       const form = new FormData();
       form.append('file', file);
-      const res = await fetch('/api/resume-import', {
+      const data = await api.request<{
+        records: Draft[];
+        experience: { id: string; employer: string; title: string }[];
+        usage?: { total_tokens?: number };
+      }>('/api/resume-import', {
         method: 'POST',
-        headers: { Authorization: `Bearer ${token}` },
         body: form,
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error);
       setDrafts(data.records);
       setEdits(data.records.map((r: Draft) => JSON.stringify(r.data, null, 2)));
       setExperience(data.experience);
@@ -59,21 +65,17 @@ export default function ResumeImport({
     setBusy(true);
     setMessage('');
     try {
-      const res = await fetch(`/api/career/${drafts[i].resource}`, {
+      const data = await api.request<{
+        record: { id: string; employer: string; title: string };
+      }>(`/api/career/${drafts[i].resource}`, {
         method: 'POST',
-        headers: {
-          Authorization: `Bearer ${token}`,
-          'Content-Type': 'application/json',
-        },
         body: JSON.stringify(JSON.parse(edits[i])),
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(JSON.stringify(data));
       setSaved((old) => [...old, i]);
       if (drafts[i].resource === 'experience')
         setExperience((old) => [...old, data.record]);
       setMessage('Record saved.');
-      await reload();
+      await reload(drafts[i].resource);
     } catch (e) {
       setMessage(String(e));
     } finally {
@@ -94,6 +96,7 @@ export default function ResumeImport({
         disabled={busy}
         onChange={(e) => setFile(e.target.files?.[0])}
       />
+      {file && <p>Selected file: {file.name}</p>}
       <button disabled={!token || !file || busy} onClick={() => void extract()}>
         Extract career records
       </button>

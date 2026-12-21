@@ -1,45 +1,12 @@
 import JobRequirements from './JobRequirements';
 import ResumeTailoring from './ResumeTailoring';
 import JobMetadata from './JobMetadata';
-import type { JobMetadata as Metadata } from '@applypilot/discovery';
-
-type FilterEvaluation = {
-  eligible: boolean;
-  reasons: Array<{ code: string; message: string }>;
-  unknowns: Array<{ code: string; message: string }>;
-};
-
-type MatchResult = {
-  score: number;
-  factors: Array<{
-    code: string;
-    points: number;
-    maximum: number;
-    explanation: string;
-  }>;
-  matchedSkills: string[];
-  missingSkills: string[];
-  warnings: string[];
-};
-
-type Job = {
-  id: string;
-  title: string;
-  company: string;
-  location: string | null;
-  postedAt: string | null;
-  canonicalApplyUrl: string | null;
-  employmentType: string;
-  salaryMinUsd: number | null;
-  salaryMaxUsd: number | null;
-  metadata?: Metadata | null;
-  evaluation: FilterEvaluation | null;
-  match: MatchResult | null;
-  evidenceCoverage: number | null;
-};
+import type { Job } from '../../lib/discovery-types';
+import PersistentDetails from '../PersistentDetails';
 
 interface DiscoveredJobsProps {
   token: string;
+  busy?: boolean;
   jobs: Job[];
   page: number;
   total: number;
@@ -53,6 +20,7 @@ interface DiscoveredJobsProps {
 
 export default function DiscoveredJobs({
   token,
+  busy,
   jobs,
   page,
   total,
@@ -76,10 +44,10 @@ export default function DiscoveredJobs({
         {total} available jobs — page {page} of{' '}
         {Math.max(1, Math.ceil(total / 100))}
       </p>
-      <button disabled={page <= 1} onClick={onPreviousPage}>
+      <button disabled={busy || page <= 1} onClick={onPreviousPage}>
         Previous
       </button>{' '}
-      <button disabled={page * 100 >= total} onClick={onNextPage}>
+      <button disabled={busy || page * 100 >= total} onClick={onNextPage}>
         Next
       </button>
       {!profileConfigured && (
@@ -133,7 +101,7 @@ export default function DiscoveredJobs({
                 </div>
               )}
               {job.match && (
-                <details>
+                <PersistentDetails stateKey={`job:${job.id}:match`}>
                   <summary>Match breakdown ({job.match.score}/100)</summary>
                   {job.evidenceCoverage != null && (
                     <p>Applicable scoring weight: {job.evidenceCoverage}%</p>
@@ -159,16 +127,12 @@ export default function DiscoveredJobs({
                   {job.match.warnings.map((warning) => (
                     <p key={warning}>Unverified: {warning}</p>
                   ))}
-                </details>
+                </PersistentDetails>
               )}
-              <JobMetadata metadata={job.metadata} />
-              <JobRequirements
-                key={`${job.id}:${token}`}
-                id={job.id}
-                token={token}
-              />
+              <JobMetadata id={job.id} metadata={job.metadata} />
+              <JobRequirements key={job.id} id={job.id} token={token} />
               <ResumeTailoring
-                key={`tailoring:${job.id}:${token}`}
+                key={`tailoring:${job.id}`}
                 id={job.id}
                 token={token}
               />

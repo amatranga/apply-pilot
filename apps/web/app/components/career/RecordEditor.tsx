@@ -1,5 +1,7 @@
 'use client';
-import { useState } from 'react';
+import { useUiState } from '../../contexts/AppProviders';
+import { useApiCache } from '../../hooks/useApiCache';
+import PersistentDetails from '../PersistentDetails';
 import { fields } from './fields';
 
 type RecordRow = { id: string } & Record<string, unknown>;
@@ -9,7 +11,8 @@ type Props = {
   token: string;
   records: RecordRow[];
   experience: RecordRow[];
-  reload: () => Promise<void>;
+  reload: (resource: string) => Promise<void>;
+  stale?: boolean;
 };
 export default function RecordEditor({
   resource,
@@ -18,11 +21,20 @@ export default function RecordEditor({
   records,
   experience,
   reload,
+  stale,
 }: Props) {
-  const [editing, setEditing] = useState<string | null>(null);
-  const [draft, setDraft] = useState<Record<string, string>>({});
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
+  const scope = `career-editor:${resource}`;
+  const api = useApiCache();
+  const [editing, setEditing] = useUiState<string | null>(
+    `${scope}:editing`,
+    null
+  );
+  const [draft, setDraft] = useUiState<Record<string, string>>(
+    `${scope}:draft`,
+    {}
+  );
+  const [busy, setBusy] = useUiState(`${scope}:busy`, false);
+  const [error, setError] = useUiState(`${scope}:error`, '');
   const definitions = fields[resource];
   function open(record?: RecordRow) {
     setEditing(record?.id ?? 'new');
@@ -62,25 +74,15 @@ export default function RecordEditor({
           ];
         })
       );
-      const res = await fetch(
+      await api.request(
         `/api/career/${resource}${id ? '?id=' + encodeURIComponent(id) : ''}`,
         {
           method,
-          headers: {
-            Authorization: `Bearer ${token}`,
-            'Content-Type': 'application/json',
-          },
           ...(method === 'DELETE' ? {} : { body: JSON.stringify(payload) }),
         }
       );
-      const data = await res.json();
-      if (!res.ok)
-        throw new Error(
-          data.error +
-            (data.issues ? ': ' + JSON.stringify(data.issues.fieldErrors) : '')
-        );
       setEditing(null);
-      await reload();
+      await reload(resource);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -88,14 +90,19 @@ export default function RecordEditor({
     }
   }
   return (
-    <section
+    <PersistentDetails
+      stateKey={scope}
+      initiallyOpen
       style={{ border: '1px solid #aaa', padding: 16, marginBottom: 16 }}
     >
-      <h2>{title}</h2>
+      <summary>
+        <strong>{title}</strong>
+      </summary>
       <button
         disabled={
           busy ||
           !token ||
+          stale ||
           (resource === 'accomplishments' && !experience.length)
         }
         onClick={() => open()}
@@ -160,7 +167,7 @@ export default function RecordEditor({
               )}
             </label>
           ))}
-          <button disabled={busy} type="submit">
+          <button disabled={busy || stale} type="submit">
             Save
           </button>{' '}
           <button
@@ -197,11 +204,11 @@ export default function RecordEditor({
                   : String(record[f.name] ?? '')}
             </div>
           ))}
-          <button disabled={busy} onClick={() => open(record)}>
+          <button disabled={busy || stale} onClick={() => open(record)}>
             Edit
           </button>{' '}
           <button
-            disabled={busy}
+            disabled={busy || stale}
             onClick={() => {
               if (
                 window.confirm(
@@ -217,6 +224,6 @@ export default function RecordEditor({
           </button>
         </article>
       ))}
-    </section>
+    </PersistentDetails>
   );
 }
