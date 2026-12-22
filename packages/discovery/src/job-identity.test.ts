@@ -89,6 +89,13 @@ describe('offline repair planning', () => {
     expect(plans[0].blockedReason).toBe('tailored resume history exists');
     expect(plans[0].survivor.id).toBe('b');
   });
+  it('does not consolidate jobs with application question history', () => {
+    const { plans } = planPostingRepair([
+      { ...base, id: 'a', _count: { applicationQuestions: 1 } },
+      { ...base, id: 'b', _count: { applicationQuestions: 0 } },
+    ]);
+    expect(plans[0].blockedReason).toBe('application answer history exists');
+  });
   it('blocks deletion if multiple requirement records exist', () => {
     const { plans } = planPostingRepair([
       { ...base, id: 'a', requirements: { jobPostingId: 'a' } },

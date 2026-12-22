@@ -163,7 +163,7 @@ export async function POST(request: Request, context: Context) {
       input.model
     );
     const plan = validateTailoringPlan(input.snapshot, result.data);
-    const resumeText = renderTailoredResume(input.snapshot, plan);    
+    const resumeText = renderTailoredResume(input.snapshot, plan);
     const latest = await loadTailoringContext(id, templateId);
     if (!latest.ok || latest.inputHash !== input.inputHash)
       return error('Inputs changed during generation; retry.', 409);

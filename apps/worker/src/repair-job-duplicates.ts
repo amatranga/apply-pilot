@@ -17,7 +17,12 @@ async function main() {
       lastSeenAt: true,
       requirements: { select: { jobPostingId: true } },
       _count: {
-        select: { sources: true, evaluations: true, tailoredResumes: true },
+        select: {
+          sources: true,
+          evaluations: true,
+          tailoredResumes: true,
+          applicationQuestions: true,
+        },
       },
     },
     orderBy: [{ firstSeenAt: 'asc' }, { id: 'asc' }],
