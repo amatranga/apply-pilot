@@ -1,3 +1,4 @@
+import ApplicationAnswers from './ApplicationAnswers';
 import JobRequirements from './JobRequirements';
 import ResumeTailoring from './ResumeTailoring';
 import JobMetadata from './JobMetadata';
@@ -133,6 +134,11 @@ export default function DiscoveredJobs({
               <JobRequirements key={job.id} id={job.id} token={token} />
               <ResumeTailoring
                 key={`tailoring:${job.id}`}
+                id={job.id}
+                token={token}
+              />
+              <ApplicationAnswers
+                key={`answers:${job.id}`}
                 id={job.id}
                 token={token}
               />

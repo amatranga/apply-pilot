@@ -74,6 +74,7 @@ model JobPosting {
   evaluations JobEvaluation[]
   requirements JobRequirements?
   tailoredResumes TailoredResume[]
+  applicationQuestions ApplicationQuestion[]
   @@index([postedAt])
 }
 model JobSourceRecord {
@@ -110,6 +111,7 @@ model CandidateProfile {
   certifications Certification[]
   resumes ResumeTemplate[]
   tailoredResumes TailoredResume[]
+  applicationQuestions ApplicationQuestion[]
 }
 
 model JobEvaluation {
@@ -254,4 +256,43 @@ model TailoredResume {
 
   @@unique([jobPostingId, profileId, templateId, inputHash])
   @@index([profileId, jobPostingId, createdAt])
+}
+
+enum ApplicationQuestionMode {
+  NARRATIVE
+  MANUAL
+}
+
+model ApplicationQuestion {
+  id String @id @default(cuid())
+  jobPostingId String
+  profileId String
+  question String
+  mode ApplicationQuestionMode
+  maxCharacters Int?
+  createdAt DateTime @default(now())
+  jobPosting JobPosting @relation(fields: [jobPostingId], references: [id], onDelete: Restrict)
+  profile CandidateProfile @relation(fields: [profileId], references: [id], onDelete: Cascade)
+  answers ApplicationAnswer[]
+  @@index([profileId, jobPostingId, createdAt])
+}
+
+model ApplicationAnswer {
+  id String @id @default(cuid())
+  questionId String
+  question ApplicationQuestion @relation(fields: [questionId], references: [id], onDelete: Cascade)
+  inputHash String
+  generatorVersion String
+  model String?
+  snapshot Json
+  proposal Json?
+  answerText String @default("")
+  revision Int @default(0)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  approvedAt DateTime?
+  usage Json?
+  durationMs Int?
+  @@unique([questionId, inputHash])
+  @@index([questionId, createdAt])
 }

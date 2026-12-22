@@ -18,3 +18,4 @@ export {
   planPostingRepair,
 } from './job-identity';
 export * from './resume-tailoring';
+export * from './application-answers';

@@ -13,6 +13,7 @@ import {
   isRuns,
   isRequirements,
   isTailoring,
+  isAnswers,
 } from '../lib/cache-keys';
 import type { SavedSearch, JobsResponse } from '../lib/discovery-types';
 
@@ -134,7 +135,11 @@ export default function Home() {
         // A job refresh can expose changed descriptions or ranking. Keep
         // historical panels visible but require a fresh GET before review/export.
         await api.invalidate(
-          (key) => isJobs(key) || isRequirements(key) || isTailoring(key)
+          (key) =>
+            isJobs(key) ||
+            isRequirements(key) ||
+            isTailoring(key) ||
+            isAnswers(key)
         );
       }
       const data = await api.load<JobsResponse>(keys.jobs(nextPage));

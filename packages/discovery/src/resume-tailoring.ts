@@ -154,6 +154,44 @@ export function buildResumeSnapshot(input: TailoringInputs): ResumeSnapshot {
     );
   }
 
+  const career = buildCareerFacts(input);
+  facts.push(...career.facts);
+  roleIds.push(...career.roleIds);
+  return {
+    candidate: {
+      name: candidate.name,
+      headline: candidate.headline,
+      location: candidate.location,
+    },
+    template: {
+      id: template.id,
+      name: template.name,
+      targetRole: template.targetRole,
+      summary: template.summary,
+      content: template.content,
+    },
+    job: { ...job },
+    requirements: input.requirements.map((r) => ({ ...r })),
+    facts,
+    roleIds,
+  };
+}
+
+/** Structured career evidence shared by resume and application preparation. */
+export function buildCareerFacts(
+  input: Pick<
+    TailoringInputs,
+    | 'candidate'
+    | 'experience'
+    | 'accomplishments'
+    | 'projects'
+    | 'education'
+    | 'certifications'
+  >
+) {
+  const { candidate } = input;
+  const facts: ResumeFact[] = [];
+  const roleIds: string[] = [];
   const seenSkills = new Set<string>();
   function addSkill(value: string, source: string, label: string, id: string) {
     const skill = singleLine(value);
@@ -321,24 +359,7 @@ export function buildResumeSnapshot(input: TailoringInputs): ResumeSnapshot {
       )
     );
   }
-  return {
-    candidate: {
-      name: candidate.name,
-      headline: candidate.headline,
-      location: candidate.location,
-    },
-    template: {
-      id: template.id,
-      name: template.name,
-      targetRole: template.targetRole,
-      summary: template.summary,
-      content: template.content,
-    },
-    job: { ...job },
-    requirements: input.requirements.map((r) => ({ ...r })),
-    facts,
-    roleIds,
-  };
+  return { facts, roleIds };
 }
 
 export const tailoringInputHash = (snapshot: ResumeSnapshot, model: string) =>

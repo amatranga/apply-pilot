@@ -390,13 +390,11 @@ test('career/master editing and import review persist; successful mutations inva
   await masterSection
     .getByLabel('Master resume text (Markdown or plain text)')
     .fill('Unsaved master text');
-  await page
-    .locator('input[type=file]')
-    .setInputFiles({
-      name: 'example.pdf',
-      mimeType: 'application/pdf',
-      buffer: Buffer.from('dummy file'),
-    });
+  await page.locator('input[type=file]').setInputFiles({
+    name: 'example.pdf',
+    mimeType: 'application/pdf',
+    buffer: Buffer.from('dummy file'),
+  });
   await page.getByRole('button', { name: 'Extract career records' }).click();
   await expect(page.getByText(/Extracted 1 records/)).toBeVisible();
   const importEditor = page

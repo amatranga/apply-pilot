@@ -1,0 +1,105 @@
+import { createHash } from 'node:crypto';
+import { prisma } from '@applypilot/database';
+import {
+  answerInputHash,
+  buildCareerFacts,
+  CandidateProfileInputSchema,
+  MAX_ANSWER_INPUT_CHARS,
+  type AnswerFact,
+  type AnswerSnapshot,
+  type QuestionInput,
+} from '@applypilot/discovery';
+import { aiModel } from './ai';
+import { PROFILE_ID } from './tailoring';
+
+export async function loadAnswerContext(jobId: string) {
+  const [job, profile] = await Promise.all([
+    prisma.jobPosting.findUnique({ where: { id: jobId } }),
+    prisma.candidateProfile.findUnique({
+      where: { id: PROFILE_ID },
+      include: {
+        experience: true,
+        accomplishments: true,
+        education: true,
+        projects: true,
+        certifications: true,
+      },
+    }),
+  ]);
+  if (!job) return { ok: false as const, status: 404, error: 'Job not found.' };
+  if (!profile)
+    return {
+      ok: false as const,
+      status: 422,
+      error: 'Save a candidate profile first.',
+    };
+  const skills = CandidateProfileInputSchema.shape.skills.safeParse(
+    profile.skills
+  );
+  const facts: AnswerFact[] = skills.success
+    ? buildCareerFacts({
+        ...profile,
+        candidate: {
+          name: profile.name,
+          headline: profile.headline,
+          location: profile.location,
+          skills: skills.data,
+        },
+      }).facts.map(({ id, label, source, text }) => ({
+        id,
+        label,
+        source,
+        text,
+      }))
+    : [];
+  if (profile.yearsOfExperience !== null)
+    facts.push({
+      id: 'profile:years',
+      label: 'Total experience (self-reported)',
+      source: 'CandidateProfile.yearsOfExperience',
+      text: `${profile.yearsOfExperience} years of total professional experience`,
+    });
+  const description = job.description ?? '';
+  return {
+    ok: true as const,
+    input(question: QuestionInput) {
+      // Manual declarations are not model inputs. Their validity depends on the
+      // question and job, not on changes to unrelated career history or model.
+      const narrative = question.mode === 'NARRATIVE';
+      const snapshot: AnswerSnapshot = {
+        question: {
+          question: question.question,
+          mode: question.mode,
+          maxCharacters: question.maxCharacters,
+        },
+        job: {
+          title: job.title,
+          company: job.company,
+          descriptionHash: createHash('sha256')
+            .update(description)
+            .digest('hex'),
+          description: narrative ? description.slice(0, 40_000) : '',
+        },
+        facts: narrative ? facts : [],
+      };
+      const model = narrative ? aiModel() : null;
+      const prompt = JSON.stringify(snapshot);
+      const issue = !narrative
+        ? null
+        : !skills.success
+          ? 'Review and save candidate skills first.'
+          : !facts.length
+            ? 'Add candidate skills or structured career history first.'
+            : prompt.length > MAX_ANSWER_INPUT_CHARS || facts.length > 1800
+              ? 'Candidate evidence is too large; reduce saved history before generating.'
+              : null;
+      return {
+        snapshot,
+        model,
+        prompt,
+        issue,
+        inputHash: answerInputHash(snapshot, model),
+      };
+    },
+  };
+}

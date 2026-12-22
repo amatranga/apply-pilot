@@ -144,7 +144,7 @@ type RepairCandidate = {
   identityKey: string | null;
   firstSeenAt: Date;
   requirements: unknown;
-  _count?: { tailoredResumes?: number };
+  _count?: { tailoredResumes?: number; applicationQuestions?: number };
 };
 
 export function planPostingRepair<T extends RepairCandidate>(jobs: T[]) {
@@ -181,13 +181,16 @@ export function planPostingRepair<T extends RepairCandidate>(jobs: T[]) {
     );
     const blockedReason =
       ordered.length > 1 &&
-      ordered.some((job) => (job._count?.tailoredResumes ?? 0) > 0)
-        ? 'tailored resume history exists'
-        : paid.length > 1
-          ? 'multiple requirement records'
-          : conflicting
-            ? 'different employer, title or description'
-            : null;
+      ordered.some((job) => (job._count?.applicationQuestions ?? 0) > 0)
+        ? 'application answer history exists'
+        : ordered.length > 1 &&
+            ordered.some((job) => (job._count?.tailoredResumes ?? 0) > 0)
+          ? 'tailored resume history exists'
+          : paid.length > 1
+            ? 'multiple requirement records'
+            : conflicting
+              ? 'different employer, title or description'
+              : null;
     return {
       identityKey,
       // A blocked group may still reserve its identity on one posting, so new
