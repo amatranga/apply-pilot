@@ -84,25 +84,30 @@ export default function ResumeImport({
   }
 
   return (
-    <section>
+    <section className="panel resume-import">
       <h2>Import resume</h2>
       <p>
         Resume text will be sent to OpenAI for extraction. Nothing is saved
         until you approve each record.
       </p>
       <input
+        aria-label="Resume file"
         type="file"
         accept=".pdf,.docx"
         disabled={busy}
         onChange={(e) => setFile(e.target.files?.[0])}
       />
       {file && <p>Selected file: {file.name}</p>}
-      <button disabled={!token || !file || busy} onClick={() => void extract()}>
+      <button
+        className="button-primary"
+        disabled={!token || !file || busy}
+        onClick={() => void extract()}
+      >
         Extract career records
       </button>
       <p role="status">{message}</p>
       {drafts.map((r, i) => (
-        <article key={i}>
+        <article key={i} className="record-item">
           <h3>{r.resource}</h3>
           <p>Source: {r.evidence}</p>
           {!r.evidenceVerified && <p>Warning: quotation not verified.</p>}

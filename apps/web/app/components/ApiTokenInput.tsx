@@ -12,10 +12,12 @@ export default function ApiTokenInput({
   disabled = false,
 }: ApiTokenInputProps) {
   return (
-    <label>
+    <label className="token-field">
       API token{' '}
       <input
         type="password"
+        autoComplete="off"
+        placeholder="Enter your API token"
         value={token}
         disabled={disabled}
         onChange={(e) => onChange(e.target.value)}

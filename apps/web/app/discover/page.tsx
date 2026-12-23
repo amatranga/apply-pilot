@@ -14,6 +14,7 @@ import {
   isRequirements,
   isTailoring,
   isAnswers,
+  isSkillGaps,
 } from '../lib/cache-keys';
 import type { SavedSearch, JobsResponse } from '../lib/discovery-types';
 
@@ -139,7 +140,8 @@ export default function Home() {
             isJobs(key) ||
             isRequirements(key) ||
             isTailoring(key) ||
-            isAnswers(key)
+            isAnswers(key) ||
+            isSkillGaps(key)
         );
       }
       const data = await api.load<JobsResponse>(keys.jobs(nextPage));
@@ -154,53 +156,63 @@ export default function Home() {
 
   return (
     <main>
-      <h1>ApplyPilot — Discovery</h1>
-      <p>
-        Local single-user prototype. Enter the API token from your environment.
-      </p>
-      <SearchForm
-        keywords={keywords}
-        onKeywordsChange={setKeywords}
-        hours={hours}
-        onHoursChange={setHours}
-        intervalMinutes={intervalMinutes}
-        onIntervalMinutesChange={setIntervalMinutes}
-        onSearch={search}
-        onRefresh={() => void refresh()}
-        message={message}
-        disabled={busy || !token}
-      />
-      <CandidateProfileEditor token={token} />
-      <SavedSearches
-        token={token}
-        savedSearches={searches?.value.searches ?? []}
-        stale={!!searches?.stale}
-        loaded={!!searches}
-        onLoadSearches={loadSearches}
-        onToggleSearch={toggleSearch}
-        onDeleteSearch={deleteSearch}
-        onRunSaved={runSaved}
-        onError={setMessage}
-      />
-      {jobPage?.stale && (
-        <p role="status">
-          Job results may be outdated. Refresh jobs when the worker has
-          finished.
-        </p>
-      )}
-      <DiscoveredJobs
-        token={token}
-        jobs={jobPage?.value.jobs ?? []}
-        page={page}
-        total={jobPage?.value.total ?? 0}
-        pendingCount={jobPage?.value.pendingCount ?? 0}
-        profileConfigured={jobPage?.value.profileConfigured ?? false}
-        showExcluded={showExcluded}
-        onShowExcludedChange={setShowExcluded}
-        onPreviousPage={() => void refresh(page - 1, false)}
-        onNextPage={() => void refresh(page + 1, false)}
-        busy={busy}
-      />
+      <div className="page-heading">
+        <h1>ApplyPilot — Discovery</h1>
+        <p>Discover, compare and prepare for your next opportunity.</p>
+      </div>
+      <section className="panel search-panel" aria-label="Job search">
+        <h2>Search jobs</h2>
+        <SearchForm
+          keywords={keywords}
+          onKeywordsChange={setKeywords}
+          hours={hours}
+          onHoursChange={setHours}
+          intervalMinutes={intervalMinutes}
+          onIntervalMinutesChange={setIntervalMinutes}
+          onSearch={search}
+          onRefresh={() => void refresh()}
+          message={message}
+          disabled={busy || !token}
+        />
+      </section>
+      <div className="discovery-layout">
+        <aside className="discovery-sidebar">
+          <CandidateProfileEditor token={token} />
+          <SavedSearches
+            token={token}
+            savedSearches={searches?.value.searches ?? []}
+            stale={!!searches?.stale}
+            loaded={!!searches}
+            onLoadSearches={loadSearches}
+            onToggleSearch={toggleSearch}
+            onDeleteSearch={deleteSearch}
+            onRunSaved={runSaved}
+            onError={setMessage}
+          />
+        </aside>
+        <section className="discovery-results" aria-label="Job results">
+          {jobPage?.stale && (
+            <p role="status">
+              Job results may be outdated. Refresh jobs when the worker has
+              finished.
+            </p>
+          )}
+          <DiscoveredJobs
+            token={token}
+            jobs={jobPage?.value.jobs ?? []}
+            page={page}
+            total={jobPage?.value.total ?? 0}
+            pendingCount={jobPage?.value.pendingCount ?? 0}
+            profileConfigured={jobPage?.value.profileConfigured ?? false}
+            showExcluded={showExcluded}
+            onShowExcludedChange={setShowExcluded}
+            onPreviousPage={() => void refresh(page - 1, false)}
+            onNextPage={() => void refresh(page + 1, false)}
+            busy={busy}
+            loaded={!!jobPage}
+          />
+        </section>
+      </div>
     </main>
   );
 }

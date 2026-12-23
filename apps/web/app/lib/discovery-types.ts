@@ -44,9 +44,11 @@ export type Job = {
   id: string;
   title: string;
   company: string;
+  description?: string | null;
   location: string | null;
   postedAt: string | null;
   canonicalApplyUrl: string | null;
+  workplaceType?: string;
   employmentType: string;
   salaryMinUsd: number | null;
   salaryMaxUsd: number | null;
