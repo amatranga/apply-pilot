@@ -48,54 +48,63 @@ function SearchRow({
     await api.load<{ runs: Run[] }>(keys.runs(s.id));
   }
   return (
-    <li>
-      <strong>{s.name}</strong>— {s.enabled ? 'Enabled' : 'Paused'}— every{' '}
-      {s.intervalMinutes} minutes — next{' '}
-      {s.nextRunAt ? new Date(s.nextRunAt).toLocaleString() : 'not scheduled'}{' '}
-      <button
-        disabled={busy}
-        onClick={() => void operate(() => onToggleSearch(s))}
-      >
-        {s.enabled ? 'Pause' : 'Resume'}
-      </button>{' '}
-      <button
-        disabled={busy || !s.enabled}
-        onClick={() =>
-          void operate(async () => {
-            await onRunSaved(s.id);
-            setOpen(true);
-            await refreshHistory();
-          })
-        }
-      >
-        Run now
-      </button>{' '}
-      <button
-        disabled={busy}
-        aria-expanded={open}
-        onClick={() => {
-          setOpen(!open);
-          if (!open && (!history || history.stale))
-            void operate(refreshHistory);
-        }}
-      >
-        {open ? 'Hide History' : 'History'}
-      </button>{' '}
-      <button
-        disabled={busy}
-        onClick={() => {
-          if (
-            window.confirm(
-              `Delete "${s.name}"? Discovered jobs and history will be retained.`
+    <li className="saved-search-card">
+      <div className="section-heading">
+        <strong>{s.name}</strong>
+        <span className={`chip ${s.enabled ? 'chip-success' : ''}`}>
+          {s.enabled ? 'Enabled' : 'Paused'}
+        </span>
+      </div>
+      <p className="muted small">
+        Every {s.intervalMinutes} minutes · Next{' '}
+        {s.nextRunAt ? new Date(s.nextRunAt).toLocaleString() : 'not scheduled'}
+      </p>
+      <div className="actions">
+        <button
+          disabled={busy}
+          onClick={() => void operate(() => onToggleSearch(s))}
+        >
+          {s.enabled ? 'Pause' : 'Resume'}
+        </button>{' '}
+        <button
+          disabled={busy || !s.enabled}
+          onClick={() =>
+            void operate(async () => {
+              await onRunSaved(s.id);
+              setOpen(true);
+              await refreshHistory();
+            })
+          }
+        >
+          Run now
+        </button>{' '}
+        <button
+          disabled={busy}
+          aria-expanded={open}
+          onClick={() => {
+            setOpen(!open);
+            if (!open && (!history || history.stale))
+              void operate(refreshHistory);
+          }}
+        >
+          {open ? 'Hide History' : 'History'}
+        </button>{' '}
+        <button
+          disabled={busy}
+          onClick={() => {
+            if (
+              window.confirm(
+                `Delete "${s.name}"? Discovered jobs and history will be retained.`
+              )
             )
-          )
-            void operate(() => onDeleteSearch(s.id));
-        }}
-      >
-        Delete
-      </button>
+              void operate(() => onDeleteSearch(s.id));
+          }}
+        >
+          Delete
+        </button>
+      </div>
       {open && (
-        <>
+        <div className="search-history">
           <button disabled={busy} onClick={() => void operate(refreshHistory)}>
             Refresh history
           </button>
@@ -103,13 +112,20 @@ function SearchRow({
           <ul>
             {(history?.value.runs ?? []).map((r) => (
               <li key={r.id}>
-                {r.status}— {r.jobsFound} found, {r.jobsNew} new{' '}
-                {r.error && `— ${r.error}`}
+                <span
+                  className={`chip ${r.status === 'COMPLETED' ? 'chip-success' : r.status === 'FAILED' ? 'chip-danger' : 'chip-warning'}`}
+                >
+                  {r.status}
+                </span>
+                <span>
+                  {r.jobsFound} found · {r.jobsNew} new{' '}
+                  {r.error && `— ${r.error}`}
+                </span>
               </li>
             ))}
           </ul>
           {history && !history.value.runs.length && <p>No runs yet.</p>}
-        </>
+        </div>
       )}
     </li>
   );
@@ -128,7 +144,7 @@ export default function SavedSearches({
 }: SavedSearchesProps) {
   const [busy, setBusy] = useUiState('searches:busy', false);
   return (
-    <>
+    <section className="panel saved-searches">
       <h2>Saved searches</h2>
       <button
         disabled={!token || busy}
@@ -150,7 +166,10 @@ export default function SavedSearches({
             : 'Load saved searches'}
       </button>
       {stale && <p>Saved searches may be outdated.</p>}
-      <ul>
+      {loaded && !savedSearches.length && (
+        <p className="empty-state">No saved searches yet.</p>
+      )}
+      <ul className="saved-search-list">
         {savedSearches.map((s) => (
           <SearchRow
             key={s.id}
@@ -162,6 +181,6 @@ export default function SavedSearches({
           />
         ))}
       </ul>
-    </>
+    </section>
   );
 }

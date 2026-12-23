@@ -60,7 +60,7 @@ export default function AppProviders({ children }: { children: ReactNode }) {
   }, []);
   return (
     <SessionContext.Provider value={{ ...current.session, setToken }}>
-      <div style={{ marginBottom: 16 }}>
+      <div className="session-bar">
         <ApiTokenInput token={current.session.token} onChange={setToken} />
       </div>
       <SessionCache key={current.session.revision}>{children}</SessionCache>

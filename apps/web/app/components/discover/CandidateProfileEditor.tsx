@@ -2,6 +2,7 @@
 
 import { useUiState } from '../../contexts/AppProviders';
 import { useApiCache, useCached } from '../../hooks/useApiCache';
+import PersistentDetails from '../PersistentDetails';
 import { keys, affectedByProfile } from '../../lib/cache-keys';
 import type { CandidateProfileInput } from '../../api/_lib/candidate-profile';
 
@@ -82,11 +83,13 @@ export default function CandidateProfileEditor({ token }: { token: string }) {
   const [message, setMessage] = useUiState('profile:message', '');
   const [editing, setEditing] = useUiState('profile:editing', false);
   const [busy, setBusy] = useUiState('profile:busy', false);
+  const [, setFieldsOpen] = useUiState('details:profile:fields', true);
 
   function startEditing(value: CandidateProfileInput | null) {
     setProfile(value ?? initial);
     setListDrafts({});
     setEditing(true);
+    setFieldsOpen(true);
   }
 
   async function load() {
@@ -164,12 +167,13 @@ export default function CandidateProfileEditor({ token }: { token: string }) {
   }
 
   return (
-    <section aria-label="Candidate profile">
+    <section
+      id="candidate-profile"
+      className="panel profile-panel"
+      aria-label="Candidate profile"
+    >
       <h2>Candidate profile</h2>
-      <p>
-        One profile for the MVP. Saved preferences will be used by the matching
-        engine.
-      </p>
+      <p className="muted">Skills and preferences used for job matching.</p>
 
       <button
         disabled={busy || !token}
@@ -187,7 +191,8 @@ export default function CandidateProfileEditor({ token }: { token: string }) {
       {!loaded ? (
         <p>Load your profile to begin editing.</p>
       ) : editing ? (
-        <>
+        <PersistentDetails stateKey="profile:fields" initiallyOpen>
+          <summary>Profile fields</summary>
           {textField('Name', profile.name, (name) =>
             setProfile((p) => ({ ...p, name }))
           )}
@@ -333,8 +338,9 @@ export default function CandidateProfileEditor({ token }: { token: string }) {
             }
           />
 
-          <p>
+          <div className="actions profile-actions">
             <button
+              className="button-primary"
               disabled={
                 busy ||
                 !token ||
@@ -355,8 +361,8 @@ export default function CandidateProfileEditor({ token }: { token: string }) {
             >
               Cancel
             </button>
-          </p>
-        </>
+          </div>
+        </PersistentDetails>
       ) : (
         <button
           disabled={busy || !token}

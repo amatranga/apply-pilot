@@ -234,7 +234,7 @@ function extractWorkplace(
 }
 
 // Deliberately finite vocabulary; skills are mentions, not verified requirements.
-const skillPatterns: Array<[string, RegExp]> = [
+export const skillPatterns: ReadonlyArray<readonly [string, RegExp]> = [
   ['JavaScript', /\b(?:javascript|ecmascript)\b/i],
   ['TypeScript', /\btypescript\b/i],
   ['React', /\breact(?:\.js|js)?\b/i],

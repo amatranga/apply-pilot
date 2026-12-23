@@ -19,3 +19,4 @@ export {
 } from './job-identity';
 export * from './resume-tailoring';
 export * from './application-answers';
+export * from './skill-gaps';

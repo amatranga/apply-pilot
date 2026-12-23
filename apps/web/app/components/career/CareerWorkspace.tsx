@@ -57,15 +57,26 @@ export default function CareerWorkspace({
 
   return (
     <main>
-      <h1>ApplyPilot — {resumes ? 'Resume management' : 'Career history'}</h1>
-      <p>
-        {resumes
-          ? 'Maintain reusable master resumes. Tailor a resume from a discovered job after extracting its requirements.'
-          : 'Record verified career facts for future application preparation.'}
-      </p>
-      <button disabled={!token || busy} onClick={() => void reload()}>
-        {busy ? 'Loading…' : cached ? 'Refresh records' : 'Load records'}
-      </button>
+      <div className="page-heading">
+        <h1>ApplyPilot — {resumes ? 'Resume management' : 'Career history'}</h1>
+        <p>
+          {resumes
+            ? 'Maintain reusable master resumes. Tailor a resume from a discovered job after extracting its requirements.'
+            : 'Record verified career facts for future application preparation.'}
+        </p>
+      </div>
+      <div className="panel career-toolbar">
+        <button
+          className="button-primary"
+          disabled={!token || busy}
+          onClick={() => void reload()}
+        >
+          {busy ? 'Loading…' : cached ? 'Refresh records' : 'Load records'}
+        </button>
+        {!cached && (
+          <p className="muted">Load your saved records to get started.</p>
+        )}
+      </div>
       {resumes && <ResumeImport token={token} reload={onSaved} />}
       {error && <p role="alert">{error}</p>}
       {cached?.stale && (

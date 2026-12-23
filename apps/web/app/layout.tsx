@@ -1,4 +1,5 @@
 'use client';
+import './globals.css';
 import type { ReactNode } from 'react';
 import Link from 'next/link';
 import AppProviders from './contexts/AppProviders';
@@ -20,18 +21,35 @@ export default function RootLayout({ children }: { children: ReactNode }) {
 
   return (
     <html lang="en">
-      <body style={{ fontFamily: 'system-ui', margin: '2rem', maxWidth: 1000 }}>
-        <nav
-          aria-label="Main navigation"
-          style={{ display: 'flex', gap: 16, marginBottom: 24 }}
-        >
-          {routes.map((route) => (
-            <Link href={route.href} key={route.id}>
-              {route.label}
+      <body>
+        <header className="app-header">
+          <div className="header-inner">
+            <Link
+              href="/discover"
+              className="brand"
+              aria-label="ApplyPilot home"
+            >
+              <span className="brand-mark" aria-hidden="true">
+                A
+              </span>
+              ApplyPilot
             </Link>
-          ))}
-        </nav>
-        <AppProviders>{children}</AppProviders>
+            <nav aria-label="Main navigation">
+              {routes.map((route) => (
+                <Link
+                  href={route.href}
+                  key={route.id}
+                  aria-current={pathname === route.href ? 'page' : undefined}
+                >
+                  {route.label}
+                </Link>
+              ))}
+            </nav>
+          </div>
+        </header>
+        <div className="app-shell">
+          <AppProviders>{children}</AppProviders>
+        </div>
       </body>
     </html>
   );

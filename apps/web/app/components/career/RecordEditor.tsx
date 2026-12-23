@@ -93,12 +93,13 @@ export default function RecordEditor({
     <PersistentDetails
       stateKey={scope}
       initiallyOpen
-      style={{ border: '1px solid #aaa', padding: 16, marginBottom: 16 }}
+      className="career-section"
     >
       <summary>
         <strong>{title}</strong>
       </summary>
       <button
+        className="button-primary"
         disabled={
           busy ||
           !token ||
@@ -115,6 +116,7 @@ export default function RecordEditor({
       {error && <p role="alert">{error}</p>}
       {editing !== null && (
         <form
+          className="record-edit-form"
           onSubmit={(e) => {
             e.preventDefault();
             void mutate(
@@ -167,7 +169,11 @@ export default function RecordEditor({
               )}
             </label>
           ))}
-          <button disabled={busy || stale} type="submit">
+          <button
+            className="button-primary"
+            disabled={busy || stale}
+            type="submit"
+          >
             Save
           </button>{' '}
           <button
@@ -179,49 +185,72 @@ export default function RecordEditor({
           </button>
         </form>
       )}
+      {!records.length && editing === null && (
+        <p className="empty-state">No saved records.</p>
+      )}
       {records.map((record) => (
-        <article
-          key={record.id}
-          style={{ borderTop: '1px solid #ccc', marginTop: 12, paddingTop: 12 }}
-        >
-          {definitions.map((f) => (
-            <div
-              key={f.name}
-              style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}
+        <article key={record.id} className="record-item">
+          <dl className="record-grid">
+            {definitions
+              .filter((f) => f.name !== 'content')
+              .map((f) => (
+                <div
+                  key={f.name}
+                  className={`record-property ${f.kind === 'textarea' || f.kind === 'list' ? 'record-wide' : ''}`}
+                >
+                  <dt>{f.label}</dt>
+                  <dd>
+                    {f.kind === 'parent'
+                      ? String(
+                          experience.find((r) => r.id === record[f.name])
+                            ?.employer ?? 'Unknown'
+                        ) +
+                        ' — ' +
+                        String(
+                          experience.find((r) => r.id === record[f.name])
+                            ?.title ?? ''
+                        )
+                      : Array.isArray(record[f.name])
+                        ? (record[f.name] as string[]).join(', ')
+                        : String(record[f.name] ?? '') || '—'}
+                  </dd>
+                </div>
+              ))}
+          </dl>
+          {resource === 'resumes' && (
+            <PersistentDetails
+              stateKey={`${scope}:resume:${record.id}:content`}
             >
-              <strong>{f.label}: </strong>
-              {f.kind === 'parent'
-                ? String(
-                    experience.find((r) => r.id === record[f.name])?.employer ??
-                      'Unknown'
-                  ) +
-                  ' — ' +
-                  String(
-                    experience.find((r) => r.id === record[f.name])?.title ?? ''
+              <summary>Master resume text</summary>
+              <div
+                className="document-preview"
+                tabIndex={0}
+                aria-label="Master resume preview"
+              >
+                {String(record.content ?? '')}
+              </div>
+            </PersistentDetails>
+          )}
+          <div className="actions">
+            <button disabled={busy || stale} onClick={() => open(record)}>
+              Edit
+            </button>{' '}
+            <button
+              disabled={busy || stale}
+              onClick={() => {
+                if (
+                  window.confirm(
+                    resource === 'experience'
+                      ? 'Delete this experience and all its accomplishments?'
+                      : 'Delete this record?'
                   )
-                : Array.isArray(record[f.name])
-                  ? (record[f.name] as string[]).join(', ')
-                  : String(record[f.name] ?? '')}
-            </div>
-          ))}
-          <button disabled={busy || stale} onClick={() => open(record)}>
-            Edit
-          </button>{' '}
-          <button
-            disabled={busy || stale}
-            onClick={() => {
-              if (
-                window.confirm(
-                  resource === 'experience'
-                    ? 'Delete this experience and all its accomplishments?'
-                    : 'Delete this record?'
                 )
-              )
-                void mutate('DELETE', record.id);
-            }}
-          >
-            Delete
-          </button>
+                  void mutate('DELETE', record.id);
+              }}
+            >
+              Delete
+            </button>
+          </div>
         </article>
       ))}
     </PersistentDetails>

@@ -6,6 +6,7 @@ export const keys = {
   career: (resumes: boolean) => `career:${resumes ? 'resumes' : 'history'}`,
   requirements: (id: string) =>
     `/api/jobs/${encodeURIComponent(id)}/requirements`,
+  skillGaps: (id: string) => `/api/jobs/${encodeURIComponent(id)}/skill-gaps`,
   answers: (id: string) => `/api/jobs/${encodeURIComponent(id)}/answers`,
   tailoring: (id: string) => `/api/jobs/${encodeURIComponent(id)}/tailoring`,
 };
@@ -18,9 +19,11 @@ export const isRequirements = (key: string) =>
   /^\/api\/jobs\/[^/]+\/requirements$/.test(key);
 export const isAnswers = (key: string) =>
   /^\/api\/jobs\/[^/]+\/answers$/.test(key);
+export const isSkillGaps = (key: string) =>
+  /^\/api\/jobs\/[^/]+\/skill-gaps$/.test(key);
 export const affectedByProfile = (key: string) =>
-  isJobs(key) || isTailoring(key) || isAnswers(key);
+  isJobs(key) || isTailoring(key) || isAnswers(key) || isSkillGaps(key);
 export const affectedByCareer = (resource: string) => (key: string) =>
   key === keys.career(resource === 'resumes') ||
   isTailoring(key) ||
-  (resource !== 'resumes' && isAnswers(key));
+  (resource === 'resumes' ? isSkillGaps(key) : isAnswers(key));
