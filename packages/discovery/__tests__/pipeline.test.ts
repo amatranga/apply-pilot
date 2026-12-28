@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { filterRecent } from './pipeline';
-import type { NormalizedJob, SearchQuery } from './types';
+import { filterRecent } from '../src/pipeline';
+import type { NormalizedJob, SearchQuery } from '../src/types';
 
 const query: SearchQuery = {
   keywords: 'Software Engineer',

@@ -4,7 +4,11 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./resume-render": "./src/resume-render.ts"
+    "./resume-render": "./src/resume-render.ts",
+    "./preparation/*": "./src/preparation/*.ts",
+    "./application-workspace": "./src/application-workspace.ts",
+    "./application-service": "./src/application-service.ts",
+    "./application-worker": "./src/application-worker.ts"
   },
   "scripts": {
     "test": "vitest run"

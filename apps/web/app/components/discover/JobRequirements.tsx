@@ -1,7 +1,7 @@
 'use client';
 import { useUiState } from '../../contexts/AppProviders';
 import { useApiCache, useCached } from '../../hooks/useApiCache';
-import { keys } from '../../lib/cache-keys';
+import { keys, isApplications } from '../../lib/cache-keys';
 import PersistentDetails from '../PersistentDetails';
 type RecordData = {
   model: string;
@@ -45,7 +45,9 @@ export default function JobRequirements({
       if (extract) await api.write(key, data);
       // Any new extraction / stale observation affects tailoring readiness.
       if (extract || data.status !== 'current')
-        await api.invalidate((k) => k === keys.tailoring(id));
+        await api.invalidate(
+          (k) => k === keys.tailoring(id) || isApplications(k)
+        );
       setMessage(
         data.status === 'stale'
           ? 'Saved extraction is outdated.'

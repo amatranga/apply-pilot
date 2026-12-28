@@ -2,16 +2,13 @@ import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { prisma } from '@applypilot/database';
 import {
-  ModelTailoringPlanSchema,
   ResumeSnapshotSchema,
   TailoringPlanSchema,
-  TAILORING_PROMPT,
   TAILORING_VERSION,
   renderTailoredResume,
-  validateTailoringPlan,
 } from '@applypilot/discovery';
 import { authorized } from '../../../_lib/auth';
-import { extractJson } from '../../../_lib/ai';
+import { prepareResume } from '@applypilot/discovery/preparation/generate-resume';
 import { loadTailoringContext, PROFILE_ID } from '../../../_lib/tailoring';
 
 export const runtime = 'nodejs';
@@ -141,60 +138,8 @@ export async function POST(request: Request, context: Context) {
     await request.json().catch(() => null)
   );
   if (!parsed.success) return error('Invalid tailoring request', 400);
-  const { templateId } = parsed.data;
-  const input = await loadTailoringContext(id, templateId);
-  if (!input.ok) return error(input.error, input.status);
-  const key = {
-    jobPostingId: id,
-    profileId: PROFILE_ID,
-    templateId,
-    inputHash: input.inputHash,
-  };
-  const where = { jobPostingId_profileId_templateId_inputHash: key };
-  const existing = await prisma.tailoredResume.findUnique({ where });
-  if (existing) return NextResponse.json({ draft: existing, cached: true });
-  if (!process.env.OPENAI_API_KEY)
-    return error('Configure OPENAI_API_KEY', 503);
-  try {
-    const result = await extractJson(
-      TAILORING_PROMPT,
-      input.prompt,
-      ModelTailoringPlanSchema,
-      input.model
-    );
-    const plan = validateTailoringPlan(input.snapshot, result.data);
-    const resumeText = renderTailoredResume(input.snapshot, plan);
-    const latest = await loadTailoringContext(id, templateId);
-    if (!latest.ok || latest.inputHash !== input.inputHash)
-      return error('Inputs changed during generation; retry.', 409);
-    const draft = await prisma.tailoredResume.create({
-      data: {
-        ...key,
-        templateName: input.snapshot.template.name,
-        generatorVersion: TAILORING_VERSION,
-        model: input.model,
-        snapshot: input.snapshot,
-        plan,
-        resumeText,
-        usage: result.usage ?? undefined,
-        durationMs: result.durationMs,
-      },
-    });
-
-    return NextResponse.json({ draft, cached: false }, { status: 201 });
-  } catch (cause) {
-    // Concurrent requests may generate twice but cannot overwrite a reviewed draft.
-    const cached = await prisma.tailoredResume.findUnique({ where });
-    if (cached) return NextResponse.json({ draft: cached, cached: true });
-    console.error(
-      'Resume tailoring failed',
-      cause instanceof Error ? cause.name : 'Unknown error'
-    );
-    return error(
-      'Resume tailoring failed. Retry or check the model configuration.',
-      502
-    );
-  }
+  const result = await prepareResume(id, parsed.data.templateId);
+  return NextResponse.json(result.body, { status: result.status });
 }
 
 export async function PATCH(request: Request, context: Context) {

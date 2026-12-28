@@ -1,4 +1,6 @@
 export const keys = {
+  applications: '/api/applications',
+  application: (id: string) => `/api/applications/${encodeURIComponent(id)}`,
   profile: '/api/profile',
   searches: '/api/searches',
   runs: (id: string) => `/api/searches/${encodeURIComponent(id)}/runs`,
@@ -10,6 +12,8 @@ export const keys = {
   answers: (id: string) => `/api/jobs/${encodeURIComponent(id)}/answers`,
   tailoring: (id: string) => `/api/jobs/${encodeURIComponent(id)}/tailoring`,
 };
+export const isApplications = (key: string) =>
+  key === keys.applications || /^\/api\/applications\/[^/]+$/.test(key);
 export const isJobs = (key: string) => key.startsWith('/api/jobs?page=');
 export const isRuns = (key: string) =>
   /^\/api\/searches\/[^/]+\/runs$/.test(key);
@@ -22,8 +26,13 @@ export const isAnswers = (key: string) =>
 export const isSkillGaps = (key: string) =>
   /^\/api\/jobs\/[^/]+\/skill-gaps$/.test(key);
 export const affectedByProfile = (key: string) =>
-  isJobs(key) || isTailoring(key) || isAnswers(key) || isSkillGaps(key);
+  isJobs(key) ||
+  isTailoring(key) ||
+  isAnswers(key) ||
+  isSkillGaps(key) ||
+  isApplications(key);
 export const affectedByCareer = (resource: string) => (key: string) =>
   key === keys.career(resource === 'resumes') ||
   isTailoring(key) ||
+  isApplications(key) ||
   (resource === 'resumes' ? isSkillGaps(key) : isAnswers(key));

@@ -437,7 +437,7 @@ p[role='status']:not(:empty) {
 .discovery-layout {
   display: grid;
   grid-template-columns: minmax(272px, 330px) minmax(0, 1fr);
-  align-items: start;
+  align-items: flex-start;
   gap: 20px;
 }
 .discovery-sidebar,
@@ -1044,5 +1044,140 @@ p[role='status']:not(:empty) {
   *::after {
     transition: none !important;
     scroll-behavior: auto !important;
+  }
+}
+
+/* Application pipeline and preparation workspace */
+.application-create {
+  margin: 12px 0;
+}
+.application-create p {
+  margin-top: 6px;
+}
+.application-list-toolbar {
+  margin-bottom: 18px;
+}
+.application-metrics {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+  margin: 16px 0;
+}
+.application-metrics > div {
+  display: grid;
+  background: #f5f8fb;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  padding: 13px;
+}
+.application-metrics span {
+  color: var(--muted);
+  font-size: 0.82rem;
+}
+.application-metrics strong {
+  font-size: 1.6rem;
+  line-height: 1.4;
+}
+.application-filters {
+  display: grid;
+  grid-template-columns: 2fr 1fr 1fr 1fr;
+  gap: 10px;
+}
+.application-filters > label {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+.application-list-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+}
+.application-title {
+  color: var(--ink);
+  font-size: 1.16rem;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+.application-list-row .button-link {
+  flex-shrink: 0;
+}
+.application-workspace-layout {
+  display: grid;
+  grid-template-columns: minmax(250px, 330px) minmax(0, 1fr);
+  gap: 18px;
+  align-items: flex-start;
+}
+.application-sidebar,
+.application-main {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+}
+.application-progress {
+  width: 100%;
+  accent-color: var(--accent);
+}
+.readiness-list,
+.application-task-list,
+.activity-list {
+  list-style: none;
+  padding: 0;
+  margin: 10px 0;
+}
+.readiness-list li {
+  display: flex;
+  gap: 9px;
+  align-items: center;
+  padding: 6px 0;
+}
+.readiness-ok {
+  color: var(--success);
+  font-weight: 700;
+}
+.readiness-pending {
+  color: var(--muted);
+  font-weight: 700;
+}
+.application-task-list li {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--line);
+}
+.application-task-list li p {
+  margin: 4px 0 0;
+}
+.application-main .checkbox-label {
+  margin: 10px 0;
+  display: flex;
+}
+.activity-list li {
+  border-left: 2px solid var(--line-strong);
+  padding: 6px 0 6px 13px;
+  margin: 0;
+}
+.activity-list li p {
+  margin: 3px 0;
+}
+@media (max-width: 780px) {
+  .application-workspace-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .application-metrics,
+  .application-filters {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 420px) {
+  .application-list-row {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+  .application-filters {
+    grid-template-columns: minmax(0, 1fr);
   }
 }

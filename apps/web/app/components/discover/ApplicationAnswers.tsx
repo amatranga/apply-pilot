@@ -3,7 +3,7 @@
 import { useId } from 'react';
 import { useUiState } from '../../contexts/AppProviders';
 import { ApiError, useApiCache, useCached } from '../../hooks/useApiCache';
-import { keys } from '../../lib/cache-keys';
+import { keys, isApplications } from '../../lib/cache-keys';
 import type {
   AnswerProposal,
   AnswerSnapshot,
@@ -69,7 +69,7 @@ export default function ApplicationAnswers({
       await operation();
     } catch (cause) {
       if (cause instanceof ApiError && cause.status === 409)
-        await api.invalidate((k) => k === key);
+        await api.invalidate((k) => k === key || isApplications(k));
       setMessage(String(cause));
     } finally {
       setBusy(false);
@@ -96,7 +96,7 @@ export default function ApplicationAnswers({
         setLimit('');
         setMode('MANUAL');
       }
-      await api.invalidate((k) => k === key);
+      await api.invalidate((k) => k === key || isApplications(k));
       await reload();
       setMessage(
         result.cached

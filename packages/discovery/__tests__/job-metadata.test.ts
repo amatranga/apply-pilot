@@ -4,7 +4,7 @@ import {
   enrichStoredJobMetadata,
   metadataColumns,
   type ProviderMetadata,
-} from './job-metadata';
+} from '../src/job-metadata';
 
 const provider = (
   overrides: Partial<ProviderMetadata> = {}

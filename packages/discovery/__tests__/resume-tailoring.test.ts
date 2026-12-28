@@ -7,7 +7,7 @@ import {
   renderTailoredResume,
   TailoringInputs,
   TailoringPlanSchema,
-} from './resume-tailoring';
+} from '../src/resume-tailoring';
 
 const fixture: TailoringInputs = {
   candidate: {

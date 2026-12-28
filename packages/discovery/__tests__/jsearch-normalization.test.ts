@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { annualUsdSalary, normalizeEmploymentType } from './jsearch';
+import { annualUsdSalary, normalizeEmploymentType } from '../src/jsearch';
 
 describe('JSearch normalization', () => {
   it('maps supported employment types', () => {

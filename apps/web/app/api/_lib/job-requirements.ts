@@ -1,1 +1,1 @@
-export const REQUIREMENTS_VERSION = '1';
+export * from '@applypilot/discovery/preparation/job-requirements';

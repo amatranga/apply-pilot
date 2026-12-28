@@ -3,7 +3,7 @@ import {
   filterJob,
   type FilterableJob,
   type FilterPreferences,
-} from './filtering';
+} from '../src/filtering';
 
 const preferences: FilterPreferences = {
   excludedCompanies: ['Inspira Financial'],
