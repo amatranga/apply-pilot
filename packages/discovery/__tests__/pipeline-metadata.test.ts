@@ -1,12 +1,12 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
-import { executeDiscovery } from './pipeline';
-import { jobIdentityKey } from './job-identity';
+import { executeDiscovery } from '../src/pipeline';
+import { jobIdentityKey } from '../src/job-identity';
 import {
   enrichJobMetadata,
   metadataColumns,
   type ProviderMetadata,
-} from './job-metadata';
-import type { NormalizedJob } from './types';
+} from '../src/job-metadata';
+import type { NormalizedJob } from '../src/types';
 
 const { transaction, run, source, posting } = vi.hoisted(() => {
   const source = { findUnique: vi.fn(), update: vi.fn(), create: vi.fn() };

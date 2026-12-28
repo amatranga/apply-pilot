@@ -15,6 +15,7 @@ import {
   isTailoring,
   isAnswers,
   isSkillGaps,
+  isApplications,
 } from '../lib/cache-keys';
 import type { SavedSearch, JobsResponse } from '../lib/discovery-types';
 
@@ -141,7 +142,8 @@ export default function Home() {
             isRequirements(key) ||
             isTailoring(key) ||
             isAnswers(key) ||
-            isSkillGaps(key)
+            isSkillGaps(key) ||
+            isApplications(key)
         );
       }
       const data = await api.load<JobsResponse>(keys.jobs(nextPage));

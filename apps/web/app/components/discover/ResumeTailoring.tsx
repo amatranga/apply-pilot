@@ -2,7 +2,7 @@
 
 import { useUiState } from '../../contexts/AppProviders';
 import { ApiError, useApiCache, useCached } from '../../hooks/useApiCache';
-import { keys } from '../../lib/cache-keys';
+import { keys, isApplications } from '../../lib/cache-keys';
 import PersistentDetails from '../PersistentDetails';
 import type { ResumeSnapshot, TailoringPlan } from '@applypilot/discovery';
 import { renderTailoredResume } from '@applypilot/discovery/resume-render';
@@ -41,14 +41,19 @@ type Workspace = {
 export default function ResumeTailoring({
   id,
   token,
+  fixedTemplateId,
 }: {
   id: string;
   token: string;
+  fixedTemplateId?: string;
 }) {
   const endpoint = keys.tailoring(id);
   const api = useApiCache();
   const cached = useCached<Workspace>(endpoint);
-  const workspace = cached?.value;
+  const workspace =
+    fixedTemplateId && cached?.value.selectedTemplateId !== fixedTemplateId
+      ? undefined
+      : cached?.value;
   const draft = workspace?.draft;
   const [busy, setBusy] = useUiState(`${endpoint}:busy`, false);
   const [message, setMessage] = useUiState(`${endpoint}:message`, '');
@@ -107,7 +112,8 @@ export default function ResumeTailoring({
     draftId?: string
   ): Promise<Workspace> {
     const query = new URLSearchParams();
-    if (templateId) query.set('templateId', templateId);
+    if (fixedTemplateId || templateId)
+      query.set('templateId', fixedTemplateId || templateId!);
     if (draftId) query.set('draftId', draftId);
     return api.load<Workspace>(endpoint, () =>
       api.request<Workspace>(`${endpoint}?${query}`)
@@ -136,7 +142,7 @@ export default function ResumeTailoring({
           body: JSON.stringify(body),
         }
       );
-      await api.invalidate((key) => key === endpoint);
+      await api.invalidate((key) => key === endpoint || isApplications(key));
       try {
         await getWorkspace(result.draft.templateId, result.draft.id);
         // A completed review mutation must not inherit an old acknowledgement
@@ -162,7 +168,7 @@ export default function ResumeTailoring({
       );
     } catch (err) {
       if (err instanceof ApiError && err.status === 409) {
-        await api.invalidate((key) => key === endpoint);
+        await api.invalidate((key) => key === endpoint || isApplications(key));
         try {
           await getWorkspace(
             workspace?.selectedTemplateId ?? undefined,
@@ -260,7 +266,9 @@ export default function ResumeTailoring({
               Master resume{' '}
               <select
                 value={workspace.selectedTemplateId ?? ''}
-                disabled={busy || !workspace.templates.length}
+                disabled={
+                  busy || !workspace.templates.length || !!fixedTemplateId
+                }
                 onChange={(e) => void load(e.target.value)}
               >
                 {!workspace.templates.length && (

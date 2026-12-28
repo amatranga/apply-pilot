@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { matchJob, type MatchProfile } from './matching';
+import { matchJob, type MatchProfile } from '../src/matching';
 
 const profile: MatchProfile = {
   skills: { primary: ['React', 'TypeScript'], secondary: ['MongoDB'] },

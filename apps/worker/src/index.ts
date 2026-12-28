@@ -7,6 +7,8 @@ import {
 } from '@applypilot/discovery';
 import { prisma } from '@applypilot/database';
 import { Queue } from 'bullmq';
+import { processApplication } from '@applypilot/discovery/application-worker';
+import type { PreparationStep } from '@applypilot/discovery/application-workspace';
 
 const redis = new IORedis(process.env.REDIS_URL ?? 'redis://localhost:6379', {
   maxRetriesPerRequest: null,
@@ -16,6 +18,21 @@ const key = process.env.JSEARCH_KEY ?? process.env.RAPIDAPI_KEY;
 if (!key) throw new Error('JSEARCH_KEY is required');
 
 const adapter = new JSearchAdapter(key);
+const applicationWorker = new Worker(
+  'application-preparation',
+  async (job) => {
+    await processApplication(
+      job.data.applicationId as string,
+      job.data.runId as string,
+      job.data.retryFrom as PreparationStep | undefined
+    );
+  },
+  { connection: redis, concurrency: 1 }
+);
+applicationWorker.on('failed', (job, error) =>
+  console.error('Application preparation failed', job?.id, error.message)
+);
+
 const evaluationQueue = new Queue('evaluation', { connection: redis });
 const evaluationWorker = new Worker(
   'evaluation',
@@ -179,7 +196,11 @@ async function shutdown(signal: string) {
   try {
     console.log('Closing workers...');
 
-    await Promise.all([worker.close(), evaluationWorker.close()]);
+    await Promise.all([
+      worker.close(),
+      evaluationWorker.close(),
+      applicationWorker.close(),
+    ]);
 
     console.log('Closing queues...');
 

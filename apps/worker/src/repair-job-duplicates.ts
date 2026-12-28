@@ -22,6 +22,7 @@ async function main() {
           evaluations: true,
           tailoredResumes: true,
           applicationQuestions: true,
+          applications: true,
         },
       },
     },

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { jobIdentityKey, planPostingRepair } from './job-identity';
+import { jobIdentityKey, planPostingRepair } from '../src/job-identity';
 
 describe('canonical posting identity', () => {
   it('normalizes LinkedIn URL variants to one job ID', () => {
@@ -95,6 +95,13 @@ describe('offline repair planning', () => {
       { ...base, id: 'b', _count: { applicationQuestions: 0 } },
     ]);
     expect(plans[0].blockedReason).toBe('application answer history exists');
+  });
+  it('protects application workspace and approval history during duplicate repair', () => {
+    const { plans } = planPostingRepair([
+      { ...base, id: 'a', _count: { applications: 1 } },
+      { ...base, id: 'b', _count: { applications: 0 } },
+    ]);
+    expect(plans[0].blockedReason).toBe('application workspace exists');
   });
   it('blocks deletion if multiple requirement records exist', () => {
     const { plans } = planPostingRepair([

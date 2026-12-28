@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { JSearchAdapter } from './jsearch';
+import { JSearchAdapter } from '../src/jsearch';
 
 describe('JSearch metadata integration', () => {
   it('persists selected source evidence and normalizes from a v2 response', async () => {

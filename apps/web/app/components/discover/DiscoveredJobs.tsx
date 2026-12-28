@@ -1,6 +1,7 @@
 import ApplicationAnswers from './ApplicationAnswers';
 import JobRequirements from './JobRequirements';
 import ResumeTailoring from './ResumeTailoring';
+import PrepareApplication from '../applications/PrepareApplication';
 import JobMetadata from './JobMetadata';
 import SkillGaps from './SkillGaps';
 import type { Job } from '../../lib/discovery-types';
@@ -186,6 +187,7 @@ export default function DiscoveredJobs({
                   ))}
                 </div>
               )}
+            <PrepareApplication id={job.id} token={token} />
             <div className="job-sections">
               {job.match && (
                 <PersistentDetails stateKey={`job:${job.id}:match`}>

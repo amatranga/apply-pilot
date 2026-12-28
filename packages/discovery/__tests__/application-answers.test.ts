@@ -10,7 +10,7 @@ import {
   requiresManualAnswer,
   validateAnswerProposal,
   type AnswerSnapshot,
-} from './application-answers';
+} from '../src/application-answers';
 
 const snapshot: AnswerSnapshot = {
   question: {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { compareJobSkills, type SkillResume } from './skill-gaps';
+import { compareJobSkills, type SkillResume } from '../src/skill-gaps';
 
 const resume = (id: string, content: string, summary = ''): SkillResume => ({
   id,

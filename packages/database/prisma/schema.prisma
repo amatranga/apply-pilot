@@ -75,6 +75,7 @@ model JobPosting {
   requirements JobRequirements?
   tailoredResumes TailoredResume[]
   applicationQuestions ApplicationQuestion[]
+  applications Application[]
   @@index([postedAt])
 }
 model JobSourceRecord {
@@ -112,6 +113,7 @@ model CandidateProfile {
   resumes ResumeTemplate[]
   tailoredResumes TailoredResume[]
   applicationQuestions ApplicationQuestion[]
+  applications Application[]
 }
 
 model JobEvaluation {
@@ -295,4 +297,86 @@ model ApplicationAnswer {
   durationMs Int?
   @@unique([questionId, inputHash])
   @@index([questionId, createdAt])
+}
+
+enum ApplicationStatus {
+  DRAFT
+  PREPARING
+  READY_FOR_REVIEW
+  APPROVED
+  SUBMITTED
+  INTERVIEWING
+  REJECTED
+  OFFER
+  ACCEPTED
+  DECLINED
+  WITHDRAWN
+  ARCHIVED
+}
+
+enum ApplicationTaskStatus {
+  PENDING
+  RUNNING
+  COMPLETED
+  FAILED
+  SKIPPED
+}
+
+model Application {
+  id String @id @default(cuid())
+  profileId String
+  jobPostingId String
+  templateId String?
+  status ApplicationStatus @default(DRAFT)
+  priority Int @default(0)
+  notes String @default("")
+  activeRunId String?
+  approvedVersion Int?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  submittedAt DateTime?
+  profile CandidateProfile @relation(fields: [profileId], references: [id], onDelete: Restrict)
+  jobPosting JobPosting @relation(fields: [jobPostingId], references: [id], onDelete: Restrict)
+  tasks ApplicationTask[]
+  packages ApplicationPackage[]
+  events ApplicationEvent[]
+  @@unique([profileId, jobPostingId])
+  @@index([profileId, status, updatedAt])
+}
+
+model ApplicationTask {
+  id String @id @default(cuid())
+  applicationId String
+  key String
+  status ApplicationTaskStatus @default(PENDING)
+  runId String
+  attempts Int @default(0)
+  message String?
+  startedAt DateTime?
+  completedAt DateTime?
+  application Application @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  @@unique([applicationId, key])
+  @@index([applicationId, runId])
+}
+
+model ApplicationPackage {
+  id String @id @default(cuid())
+  applicationId String
+  version Int
+  inputHash String
+  snapshot Json
+  approvedAt DateTime @default(now())
+  application Application @relation(fields: [applicationId], references: [id], onDelete: Restrict)
+  @@unique([applicationId, version])
+}
+
+model ApplicationEvent {
+  id String @id @default(cuid())
+  applicationId String
+  type String
+  actor String
+  message String
+  createdAt DateTime @default(now())
+  application Application @relation(fields: [applicationId], references: [id], onDelete: Restrict)
+  @@index([applicationId, createdAt, id])
 }

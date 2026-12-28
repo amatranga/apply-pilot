@@ -7,13 +7,17 @@ import { redirect, usePathname } from 'next/navigation';
 
 const routes = [
   { href: '/discover', label: 'Discovery', id: 'discover' },
+  { href: '/applications', label: 'Applications', id: 'applications' },
   { href: '/career', label: 'Career history', id: 'career_history' },
   { href: '/resumes', label: 'Resumes', id: 'resumes' },
 ];
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   const pathname = usePathname();
-  const validPath = routes.filter((route) => route.href === pathname);
+  const active = (href: string) =>
+    pathname === href ||
+    (href === '/applications' && pathname.startsWith('/applications/'));
+  const validPath = routes.filter((route) => active(route.href));
 
   if (!validPath.length) {
     redirect('/discover');
@@ -39,7 +43,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
                 <Link
                   href={route.href}
                   key={route.id}
-                  aria-current={pathname === route.href ? 'page' : undefined}
+                  aria-current={active(route.href) ? 'page' : undefined}
                 >
                   {route.label}
                 </Link>
