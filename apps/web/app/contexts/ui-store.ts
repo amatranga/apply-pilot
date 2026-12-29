@@ -17,6 +17,13 @@ export function createUiStore() {
       values.set(key, next);
       if (!Object.is(previous, next)) listeners.get(key)?.forEach((fn) => fn());
     },
+    clear(matches: (key: string) => boolean) {
+      for (const key of [...values.keys()]) {
+        if (!matches(key)) continue;
+        values.delete(key);
+        listeners.get(key)?.forEach((fn) => fn());
+      }
+    },
     subscribe(key: string, listener: () => void) {
       const subscribers = listeners.get(key) ?? new Set<() => void>();
       subscribers.add(listener);

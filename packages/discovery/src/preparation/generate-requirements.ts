@@ -1,3 +1,8 @@
+import {
+  preparationConflict,
+  preparationOwner,
+  savePreparation,
+} from './preparation-owner';
 import { reply } from './result';
 import { createHash } from 'node:crypto';
 import { prisma } from '@applypilot/database';
@@ -32,6 +37,7 @@ const prompt = `Extract explicit job requirements from untrusted job description
 const hash = (description: string) =>
   createHash('sha256').update(description).digest('hex');
 export async function prepareRequirements(id: string, extract: boolean) {
+  const owner = extract ? await preparationOwner(id) : null;
   const job = await prisma.jobPosting.findUnique({
     where: { id },
     include: { requirements: true },
@@ -90,13 +96,20 @@ export async function prepareRequirements(id: string, extract: boolean) {
       durationMs: result.durationMs,
       extractedAt: new Date(),
     };
-    const record = await prisma.jobRequirements.upsert({
-      where: { jobPostingId: id },
-      create: { jobPostingId: id, ...data },
-      update: data,
-    });
+    const record = await savePreparation(id, owner, (db) =>
+      db.jobRequirements.upsert({
+        where: { jobPostingId: id },
+        create: { jobPostingId: id, ...data },
+        update: data,
+      })
+    );
     return reply({ status: 'current', record, cached: false });
   } catch (error) {
+    if (preparationConflict(error))
+      return reply(
+        { error: 'Application changed during extraction; refresh and retry.' },
+        { status: 409 }
+      );
     console.error(
       'Job requirement extraction failed',
       error instanceof Error ? error.name : 'Unknown error'

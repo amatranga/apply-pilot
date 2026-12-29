@@ -1,4 +1,5 @@
 'use client';
+import { ConfirmButton } from '../ConfirmationDialog';
 
 import { useUiState } from '../../contexts/AppProviders';
 import { useApiCache, useCached } from '../../hooks/useApiCache';
@@ -175,18 +176,23 @@ export default function CandidateProfileEditor({ token }: { token: string }) {
       <h2>Candidate profile</h2>
       <p className="muted">Skills and preferences used for job matching.</p>
 
-      <button
-        disabled={busy || !token}
-        onClick={() => {
-          if (
-            !editing ||
-            window.confirm('Reload profile and discard unsaved edits?')
-          )
-            void load();
-        }}
-      >
-        {loaded ? 'Refresh profile' : 'Load profile'}
-      </button>
+      {editing ? (
+        <ConfirmButton
+          triggerLabel={loaded ? 'Refresh profile' : 'Load profile'}
+          title="Reload profile?"
+          confirmLabel="Reload profile"
+          pendingLabel="Reloading…"
+          variant="default"
+          disabled={busy || !token}
+          action={load}
+        >
+          <p>Reload the saved profile and discard any unsaved edits?</p>
+        </ConfirmButton>
+      ) : (
+        <button disabled={busy || !token} onClick={() => void load()}>
+          {loaded ? 'Refresh profile' : 'Load profile'}
+        </button>
+      )}
 
       {!loaded ? (
         <p>Load your profile to begin editing.</p>

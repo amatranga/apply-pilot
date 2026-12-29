@@ -377,6 +377,13 @@ test('career/master editing and import review persist; successful mutations inva
   const work = page
     .locator('details')
     .filter({ has: page.locator('summary', { hasText: /^Work experience$/ }) });
+  await work.getByRole('button', { name: 'Delete', exact: true }).click();
+  const recordDialog = page.getByRole('dialog', { name: 'Delete record?' });
+  await expect(recordDialog).toContainText('Test Employer');
+  await expect(recordDialog).toContainText('all its accomplishments');
+  await page.mouse.click(5, 5);
+  await expect(recordDialog).not.toBeVisible();
+  expect(calls.some((c) => c.startsWith('DELETE '))).toBe(false);
   await work.getByRole('button', { name: 'Edit' }).click();
   await work.getByLabel('Employer', { exact: true }).fill('Unsaved employer');
   await page.getByText('Education', { exact: true }).click();
@@ -507,9 +514,33 @@ test('an in-flight request survives internal navigation but cannot repopulate a 
     'Test Candidate'
   );
 
+  await page.getByLabel('Name', { exact: true }).fill('Unsaved name');
   started = false;
-  page.on('dialog', (dialog) => dialog.accept());
-  await page.getByRole('button', { name: 'Refresh profile' }).click();
+  const refresh = page.getByRole('button', { name: 'Refresh profile' });
+  await refresh.click();
+  const dialog = page.getByRole('dialog', { name: 'Reload profile?' });
+  await expect(dialog).toBeVisible();
+  await page.mouse.click(5, 5);
+  await expect(dialog).not.toBeVisible();
+  expect(started).toBe(false);
+  await expect(page.getByLabel('Name', { exact: true })).toHaveValue(
+    'Unsaved name'
+  );
+  await refresh.click();
+  await dialog.getByRole('button', { name: 'Reload profile' }).click();
+  await expect.poll(() => started).toBe(true);
+  release?.();
+  await expect(dialog).not.toBeVisible();
+  await expect(page.getByLabel('Name', { exact: true })).toHaveValue(
+    'Test Candidate'
+  );
+  // Refresh from read-only mode so the token can be changed while loading.
+  await page
+    .getByRole('region', { name: 'Candidate profile' })
+    .getByRole('button', { name: 'Cancel', exact: true })
+    .click();
+  started = false;
+  await refresh.click();
   await expect.poll(() => started).toBe(true);
   await page.getByLabel('API token').fill('replacement');
   release?.();
@@ -574,7 +605,20 @@ test('profile and saved-search mutations update cached data; manual refresh clea
     page.getByRole('heading', { name: /Resume draft \(stale\)/ })
   ).toBeVisible();
 
-  page.on('dialog', (dialog) => dialog.accept());
-  await page.getByRole('button', { name: 'Delete', exact: true }).click();
+  const deleteSearch = page.getByRole('button', {
+    name: 'Delete',
+    exact: true,
+  });
+  await deleteSearch.click();
+  const dialog = page.getByRole('dialog', { name: 'Delete saved search?' });
+  await expect(dialog).toContainText('Senior Engineer 24h');
+  await expect(dialog).toContainText('search history will be retained');
+  await page.mouse.click(5, 5);
+  await expect(dialog).not.toBeVisible();
+  await expect(deleteSearch).toBeFocused();
+  expect(calls.filter((c) => c === 'DELETE /api/searches/s1')).toHaveLength(0);
+  await deleteSearch.click();
+  await dialog.getByRole('button', { name: 'Delete search' }).click();
   await expect(page.getByText('Senior Engineer 24h')).toHaveCount(0);
+  expect(calls.filter((c) => c === 'DELETE /api/searches/s1')).toHaveLength(1);
 });

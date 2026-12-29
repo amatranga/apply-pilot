@@ -99,5 +99,28 @@ export function useApiCache() {
     );
   }
 
-  return { request, load, write, invalidate, signal };
+  async function remove(matches: (key: string) => boolean) {
+    signal.throwIfAborted();
+    await mutate((key) => typeof key === 'string' && matches(key), undefined, {
+      revalidate: false,
+    });
+  }
+
+  async function update<T>(
+    matches: (key: string) => boolean,
+    transform: (value: T) => T,
+    stale = false
+  ) {
+    signal.throwIfAborted();
+    await mutate<Cached<T>>(
+      (key) => typeof key === 'string' && matches(key),
+      (entry) =>
+        entry
+          ? { value: transform(entry.value), stale: stale || entry.stale }
+          : undefined,
+      { revalidate: false }
+    );
+  }
+
+  return { request, load, write, invalidate, remove, update, signal };
 }

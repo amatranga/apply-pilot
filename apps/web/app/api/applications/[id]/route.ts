@@ -8,6 +8,7 @@ import {
   applicationDetail,
   beginPreparation,
   changeApplication,
+  deleteApplication,
   failPreparation,
   getApplication,
 } from '@applypilot/discovery/application-service';
@@ -77,4 +78,12 @@ export async function PATCH(request: Request, context: Context) {
     }
     return NextResponse.json(await applicationDetail(id));
   });
+}
+
+export async function DELETE(request: Request, context: Context) {
+  if (!authorized(request)) return jsonError('Unauthorized', 401);
+  const { id } = await context.params;
+  return applicationResponse(async () =>
+    NextResponse.json(await deleteApplication(id))
+  );
 }

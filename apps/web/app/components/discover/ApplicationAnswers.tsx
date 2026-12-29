@@ -1,4 +1,5 @@
 'use client';
+import { ConfirmButton } from '../ConfirmationDialog';
 
 import { useId } from 'react';
 import { useUiState } from '../../contexts/AppProviders';
@@ -263,23 +264,28 @@ export default function ApplicationAnswers({
                 {q.historyCount} saved answer version(s). Older versions are
                 retained in the database.
               </p>
-              <button
+              <ConfirmButton
+                triggerLabel="Delete question"
+                title="Delete question?"
+                confirmLabel="Delete permanently"
+                pendingLabel="Deleting…"
                 disabled={disabled}
-                onClick={() => {
-                  if (
-                    window.confirm(
-                      'Delete this question and all of its saved answer versions?'
-                    )
+                action={() =>
+                  change(
+                    'DELETE',
+                    undefined,
+                    `?questionId=${encodeURIComponent(q.id)}`
                   )
-                    void change(
-                      'DELETE',
-                      undefined,
-                      `?questionId=${encodeURIComponent(q.id)}`
-                    );
-                }}
+                }
               >
-                Delete question
-              </button>
+                <p>
+                  <strong>{q.question}</strong>
+                </p>
+                <p>
+                  This deletes this question and all of its saved answer
+                  versions. This cannot be undone.
+                </p>
+              </ConfirmButton>
             </PersistentDetails>
           ))}
         </>

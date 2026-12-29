@@ -120,6 +120,43 @@ export async function createApplication(jobPostingId: string) {
     throw cause;
   }
 }
+/** Permanently remove an application and its job/profile preparation records.
+ * The posting and reusable career data are deliberately retained. */
+export async function deleteApplication(id: string) {
+  return transaction(async (db) => {
+    const app = await getApplication(db, id);
+    if (app.activeRunId || app.status === 'PREPARING')
+      return fail(
+        409,
+        'Preparation is queued or running. Wait for it to finish (or recover an interrupted run) before deleting.'
+      );
+    const scope = { jobPostingId: app.jobPostingId, profileId: app.profileId };
+    // Requirements belong to the posting, not the profile. Do not remove a
+    // shared extraction if another profile has an application for this job.
+    const shared = await db.application.count({
+      where: { jobPostingId: app.jobPostingId, id: { not: id } },
+    });
+    // Packages and events have restrictive foreign keys; tasks and answers have
+    // cascading FKs. Explicit order keeps the entire operation atomic.
+    await db.applicationPackage.deleteMany({ where: { applicationId: id } });
+    await db.applicationEvent.deleteMany({ where: { applicationId: id } });
+    await db.applicationTask.deleteMany({ where: { applicationId: id } });
+    await db.applicationQuestion.deleteMany({ where: scope });
+    await db.tailoredResume.deleteMany({ where: scope });
+    await db.jobEvaluation.deleteMany({ where: scope });
+    if (!shared)
+      await db.jobRequirements.deleteMany({
+        where: { jobPostingId: app.jobPostingId },
+      });
+    await db.application.delete({ where: applicationWhere(id) });
+    return {
+      deleted: true as const,
+      applicationId: id,
+      jobPostingId: app.jobPostingId,
+    };
+  });
+}
+
 export async function candidateInput(db: DB) {
   const profile = await db.candidateProfile.findUnique({
     where: { id: PROFILE_ID },

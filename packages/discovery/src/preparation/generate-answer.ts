@@ -1,3 +1,8 @@
+import {
+  preparationConflict,
+  preparationOwner,
+  savePreparation,
+} from './preparation-owner';
 import { prisma } from '@applypilot/database';
 import {
   ANSWER_PROMPT,
@@ -20,6 +25,7 @@ export async function prepareAnswer(
   questionId: string,
   generate: boolean
 ) {
+  const owner = await preparationOwner(id);
   const input = await loadAnswerContext(id);
   if (!input.ok) return error(input.error, input.status);
   const question = await prisma.applicationQuestion.findFirst({
@@ -57,21 +63,28 @@ export async function prepareAnswer(
         'Inputs changed during preparation. Refresh and retry.',
         409
       );
-    const draft = await prisma.applicationAnswer.create({
-      data: {
-        ...key,
-        generatorVersion: ANSWER_VERSION,
-        model: result ? ctx.model : null,
-        // Avoid persisting unnecessary career evidence for manually created drafts.
-        snapshot: result ? ctx.snapshot : { ...ctx.snapshot, facts: [] },
-        ...(proposal ? { proposal } : {}),
-        answerText: proposal ? answerText(proposal) : '',
-        usage: result?.usage ?? undefined,
-        durationMs: result?.durationMs ?? null,
-      },
-    });
+    const draft = await savePreparation(id, owner, (db) =>
+      db.applicationAnswer.create({
+        data: {
+          ...key,
+          generatorVersion: ANSWER_VERSION,
+          model: result ? ctx.model : null,
+          // Avoid persisting unnecessary career evidence for manually created drafts.
+          snapshot: result ? ctx.snapshot : { ...ctx.snapshot, facts: [] },
+          ...(proposal ? { proposal } : {}),
+          answerText: proposal ? answerText(proposal) : '',
+          usage: result?.usage ?? undefined,
+          durationMs: result?.durationMs ?? null,
+        },
+      })
+    );
     return reply({ draft, cached: false }, { status: 201 });
   } catch (cause) {
+    if (preparationConflict(cause))
+      return error(
+        'Application changed during answer preparation. Refresh and retry.',
+        409
+      );
     const cached = await prisma.applicationAnswer.findUnique({ where });
     if (cached) return reply({ draft: cached, cached: true });
     console.error(

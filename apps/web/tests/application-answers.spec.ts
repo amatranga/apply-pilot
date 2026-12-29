@@ -222,6 +222,21 @@ test('narrative answer evidence, review and unsaved edits survive navigation', a
     'I built and maintained React forms.'
   );
   expect(aiCalls()).toBe(1);
+
+  const deleteQuestion = page.getByRole('button', { name: 'Delete question' });
+  await deleteQuestion.click();
+  const dialog = page.getByRole('dialog', { name: 'Delete question?' });
+  await expect(dialog).toContainText('Describe your React experience.');
+  await page.keyboard.press('Escape');
+  await expect(dialog).not.toBeVisible();
+  expect(questions).toHaveLength(1);
+  expect(calls.filter((c) => c.method === 'DELETE')).toHaveLength(0);
+  await deleteQuestion.click();
+  await dialog.getByRole('button', { name: 'Delete permanently' }).click();
+  await expect(dialog).not.toBeVisible();
+  await expect(deleteQuestion).toHaveCount(0);
+  expect(questions).toHaveLength(0);
+  expect(calls.filter((c) => c.method === 'DELETE')).toHaveLength(1);
 });
 
 test('manual answers never generate, and stale cache and token changes block review', async ({

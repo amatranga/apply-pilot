@@ -415,8 +415,16 @@ test('application workspace preserves drafts, prepares with consent, reviews and
     });
   }
   await page.getByLabel('Update status').selectOption('SUBMITTED');
-  page.once('dialog', (dialog) => dialog.accept());
   await page.getByRole('button', { name: 'Confirm status change' }).click();
+  const transitionDialog = page.getByRole('dialog', {
+    name: 'Confirm status change?',
+  });
+  await expect(transitionDialog).toContainText(
+    'ApplyPilot will not submit anything.'
+  );
+  await transitionDialog
+    .getByRole('button', { name: 'Confirm change' })
+    .click();
   await expect(page.getByText('Submitted', { exact: true })).toBeVisible();
   await page
     .getByRole('navigation')
