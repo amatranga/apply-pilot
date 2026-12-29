@@ -5,6 +5,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./resume-render": "./src/resume-render.ts",
+    "./compensation-display": "./src/compensation-display.ts",
     "./preparation/*": "./src/preparation/*.ts",
     "./application-workspace": "./src/application-workspace.ts",
     "./application-service": "./src/application-service.ts",

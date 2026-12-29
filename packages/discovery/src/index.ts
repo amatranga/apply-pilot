@@ -20,3 +20,4 @@ export {
 export * from './resume-tailoring';
 export * from './application-answers';
 export * from './skill-gaps';
+export * from './compensation-display';

@@ -601,6 +601,13 @@ p[role='status']:not(:empty) {
   margin: 7px 0 3px;
   font-weight: 630;
 }
+.compensation-summary .compensation-note {
+  margin: 2px 0 4px;
+  line-height: 1.4;
+}
+.skill-qualifier {
+  font-weight: 450;
+}
 .job-heading .small {
   margin: 4px 0;
 }

@@ -7,6 +7,8 @@ import { useApiCache, useCached } from '../../hooks/useApiCache';
 import { keys, isApplications } from '../../lib/cache-keys';
 import PersistentDetails from '../PersistentDetails';
 import JobMetadata from '../discover/JobMetadata';
+import CompensationSummary from '../discover/CompensationSummary';
+import MatchBreakdown from '../discover/MatchBreakdown';
 import JobRequirements from '../discover/JobRequirements';
 import SkillGaps from '../discover/SkillGaps';
 import ResumeTailoring from '../discover/ResumeTailoring';
@@ -262,10 +264,16 @@ export default function ApplicationWorkspace({ id }: { id: string }) {
               {job.company} · {job.location ?? 'Location unspecified'} ·{' '}
               {job.workplaceType} · {job.employmentType.replaceAll('_', ' ')}
             </p>
+            <CompensationSummary
+              job={{ ...job, metadata: job.metadata as unknown as Metadata }}
+            />
           </div>
           <div className="actions">
             <span className="chip chip-success">
               Match {review.match.score}/100
+            </span>
+            <span className="chip">
+              {review.match.evidenceCoverage ?? 0}% assessed
             </span>
             <span className="chip">{label(app.status)}</span>
             <button disabled={busy || !token} onClick={() => void refresh()}>
@@ -578,6 +586,7 @@ export default function ApplicationWorkspace({ id }: { id: string }) {
           </section>
           <section className="panel">
             <h2>Application materials</h2>
+            <MatchBreakdown id={job.id} match={review.match} />
             <PersistentDetails stateKey={key + ':description'}>
               <summary>Job description</summary>
               <div className="document-preview" tabIndex={0}>
@@ -587,6 +596,8 @@ export default function ApplicationWorkspace({ id }: { id: string }) {
             <JobMetadata
               id={job.id}
               metadata={job.metadata as unknown as Metadata}
+              salaryMinUsd={job.salaryMinUsd}
+              salaryMaxUsd={job.salaryMaxUsd}
             />
             <SkillGaps id={job.id} token={token} />
             {canEdit ? (

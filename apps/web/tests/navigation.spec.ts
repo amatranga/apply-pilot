@@ -335,7 +335,9 @@ test('discovery records, pagination, raw profile draft, history and tailoring su
     page.getByText('101 available jobs — page 2 of 2')
   ).toBeVisible();
   await expect(page.getByLabel('Show excluded jobs')).toBeChecked();
-  await expect(page.getByText('Applicable scoring weight: 80%')).toBeVisible();
+  await expect(
+    page.getByText('Evidence coverage: 80% of scoring weight assessed.')
+  ).toBeVisible();
   await expect(
     page.getByRole('button', { name: 'Refresh requirements' })
   ).toBeVisible();

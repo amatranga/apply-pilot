@@ -8,22 +8,104 @@ test('application workspace preserves drafts, prepares with consent, reviews and
     id: 'job1',
     title: 'Senior Software Engineer',
     company: 'Example Labs',
-    description: 'Build products using React.',
+    description: 'Required skills: React, Docker.',
     location: 'Remote',
     workplaceType: 'REMOTE',
     employmentType: 'FULL_TIME',
     canonicalApplyUrl: 'https://example.test/jobs/1',
-    metadata: null,
+    metadata: {
+      version: '1',
+      employment: { value: 'FULL_TIME', evidence: [] },
+      workplace: { value: 'REMOTE', evidence: [] },
+      salary: {
+        min: 150000,
+        max: 190000,
+        currency: null,
+        period: 'YEAR',
+        comparable: false,
+        currencyInferred: false,
+        evidence: [],
+      },
+      seniority: null,
+      experience: [],
+      industries: [],
+      skills: [],
+      warnings: [],
+    },
     postedAt: time,
     salaryMinUsd: null,
     salaryMaxUsd: null,
   };
-  const evaluation = { eligible: true, reasons: [], unknowns: [] };
+  const evaluation = {
+    eligible: true,
+    reasons: [],
+    unknowns: [
+      {
+        code: 'SALARY_UNKNOWN',
+        message: 'Comparable annual USD base salary is not available.',
+      },
+    ],
+  };
   const match = {
-    score: 85,
-    factors: [],
+    score: 60,
+    evidenceCoverage: 80,
+    factors: [
+      {
+        code: 'TITLE',
+        points: 40,
+        maximum: 40,
+        applicable: true,
+        explanation: 'Best target-title alignment: 100%.',
+      },
+      {
+        code: 'SKILL_ALIGNMENT',
+        points: 20,
+        maximum: 40,
+        applicable: true,
+        explanation: '1/2 recognized job skill items evidenced.',
+      },
+      {
+        code: 'EXPERIENCE',
+        points: 0,
+        maximum: 10,
+        applicable: false,
+        explanation: 'No explicit experience requirement.',
+      },
+      {
+        code: 'INDUSTRY',
+        points: 0,
+        maximum: 10,
+        applicable: false,
+        explanation: 'No explicit industry evidence.',
+      },
+    ],
+    skillAlignment: {
+      items: [
+        {
+          skill: 'React',
+          alternatives: ['React'],
+          preference: 'required',
+          profile: 'primary',
+          evidence: 'React, Docker',
+          weight: 2,
+        },
+        {
+          skill: 'Docker',
+          alternatives: ['Docker'],
+          preference: 'required',
+          profile: 'not_listed',
+          evidence: 'React, Docker',
+          weight: 2,
+        },
+      ],
+      total: 2,
+      matched: 1,
+      weightedTotal: 4,
+      weightedMatched: 2,
+      ambiguousAlternatives: false,
+    },
     matchedSkills: ['React'],
-    missingSkills: [],
+    missingSkills: ['Docker'],
     warnings: [],
   };
   let state = 'DRAFT';
@@ -152,7 +234,8 @@ test('application workspace preserves drafts, prepares with consent, reviews and
                   job,
                   status: state,
                   priority,
-                  score: 85,
+                  score: 60,
+                  evidenceCoverage: 80,
                   createdAt: time,
                   updatedAt: time,
                 },
@@ -227,11 +310,40 @@ test('application workspace preserves drafts, prepares with consent, reviews and
   await page.goto('/discover');
   await page.getByLabel('API token').fill('mock-token');
   await page.getByRole('button', { name: 'Refresh jobs' }).click();
+  const salary = '150,000–190,000 / year (currency unverified)';
+  await expect(page.locator('.job-salary')).toHaveText(salary);
+  await expect(
+    page.getByText(
+      'Unverified: Comparable annual USD base salary is not available.'
+    )
+  ).toBeVisible();
+  await page.getByText('Job metadata and evidence', { exact: true }).click();
+  await expect(
+    page.getByText('Reported compensation: ' + salary, { exact: false })
+  ).toBeVisible();
+  await page.getByText('Match breakdown (60/100)', { exact: true }).click();
+  await expect(
+    page.getByText('Evidence coverage: 80% of scoring weight assessed.')
+  ).toBeVisible();
+  await expect(
+    page.getByText('Docker · required', { exact: true })
+  ).toBeVisible();
+  await expect(
+    page.getByText('Profile skills not mentioned in the JD')
+  ).toHaveCount(0);
   await page
     .getByRole('button', { name: 'Prepare application', exact: true })
     .click();
   await expect(page).toHaveURL(/\/applications\/app1$/);
   await expect(page.getByRole('heading', { name: job.title })).toBeVisible();
+  await expect(page.locator('.job-salary')).toHaveText(salary);
+  // The same job disclosure preserves its expanded state across both routes.
+  await expect(
+    page.getByText('Docker · required', { exact: true })
+  ).toBeVisible();
+  await expect(
+    page.getByText('Evidence coverage: 80% of scoring weight assessed.')
+  ).toBeVisible();
   await page.getByLabel('Selected master resume').selectOption('master1');
   await page.getByLabel('Notes').fill('Review role on Friday');
   await page.getByLabel('Priority').selectOption('1');
@@ -287,7 +399,7 @@ test('application workspace preserves drafts, prepares with consent, reviews and
   if (process.env.APPLICATION_SCREENSHOT) {
     await page.evaluate(() => window.scrollTo(0, 0));
     await page.screenshot({
-      path: '/tmp/applypilot-v12-desktop.png',
+      path: '/tmp/applypilot-v121-desktop.png',
       fullPage: true,
     });
   }
@@ -298,7 +410,7 @@ test('application workspace preserves drafts, prepares with consent, reviews and
   if (process.env.APPLICATION_SCREENSHOT) {
     await page.evaluate(() => window.scrollTo(0, 0));
     await page.screenshot({
-      path: '/tmp/applypilot-v12-mobile.png',
+      path: '/tmp/applypilot-v121-mobile.png',
       fullPage: true,
     });
   }
