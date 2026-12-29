@@ -419,29 +419,22 @@ export async function listApplications() {
     include: { jobPosting: true },
     orderBy: [{ priority: 'desc' }, { updatedAt: 'desc' }],
   });
-  return Promise.all(
-    rows.map(async ({ jobPosting, ...application }) => {
-      const evaluation = await prisma.jobEvaluation.findUnique({
-        where: {
-          jobPostingId_profileId: {
-            jobPostingId: jobPosting.id,
-            profileId: PROFILE_ID,
-          },
-        },
-        select: { score: true },
-      });
-      return {
-        ...application,
-        job: {
-          id: jobPosting.id,
-          title: jobPosting.title,
-          company: jobPosting.company,
-          location: jobPosting.location,
-        },
-        score: evaluation?.score ?? null,
-      };
-    })
-  );
+  if (!rows.length) return [];
+  const candidate = await candidateInput(prisma);
+  return rows.map(({ jobPosting, ...application }) => {
+    const match = matchJob(jobPosting, candidate);
+    return {
+      ...application,
+      job: {
+        id: jobPosting.id,
+        title: jobPosting.title,
+        company: jobPosting.company,
+        location: jobPosting.location,
+      },
+      score: match.score,
+      evidenceCoverage: match.evidenceCoverage,
+    };
+  });
 }
 export type ApplicationList = Awaited<ReturnType<typeof listApplications>>;
 

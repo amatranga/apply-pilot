@@ -5,7 +5,7 @@ import { matchJob, type MatchResult } from './matching';
 import type { CandidateProfileInput } from './candidate-profile';
 
 // Increment whenever filtering, scoring, or evidence semantics change.
-export const EVALUATOR_VERSION = '3';
+export const EVALUATOR_VERSION = '4';
 
 export function evaluationInputHash(
   job: JobPosting,
@@ -57,18 +57,7 @@ export async function evaluateJobs(
         }
         const evaluation = filterJob(job, candidate.preferences);
         const match = matchJob(job, candidate);
-        // Share of the original scoring weights that could be evaluated.
-        const maximum = match.factors.reduce(
-          (sum, factor) => sum + factor.maximum,
-          0
-        );
-        const applicable = match.factors.reduce(
-          (sum, factor) => sum + (factor.applicable ? factor.maximum : 0),
-          0
-        );
-        const evidenceCoverage = maximum
-          ? Math.round((100 * applicable) / maximum)
-          : 0;
+        const evidenceCoverage = match.evidenceCoverage;
         const data = {
           eligible: evaluation.eligible,
           score: match.score,

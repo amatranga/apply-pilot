@@ -183,7 +183,9 @@ export default function Applications() {
                     {priorityLabel(a.priority)} priority
                   </span>
                   {a.score !== null && (
-                    <span className="chip">Match {a.score}/100</span>
+                    <span className="chip">
+                      Match {a.score}/100 · {a.evidenceCoverage ?? 0}% assessed
+                    </span>
                   )}
                 </div>
                 <p className="muted small">Updated {date(a.updatedAt)}</p>

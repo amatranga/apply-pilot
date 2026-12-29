@@ -323,6 +323,20 @@ export function extractExperienceMentions(
   return experience;
 }
 
+/** Explicit labels only; an incidental industry word does not establish employer sector. */
+export function extractIndustryLabels(
+  description: string | null
+): JobMetadata['industries'] {
+  return lines(description ?? '').flatMap((line) => {
+    const match = line.match(
+      /^(?:company industry|industry|industries|sector)\s*:\s*(.{2,120})$/i
+    );
+    return match
+      ? [fact(match[1].trim(), [evidence('description', line)])]
+      : [];
+  });
+}
+
 export function enrichJobMetadata(input: MetadataInput): JobMetadata {
   const warnings: string[] = [];
   const p = input.provider;
@@ -357,14 +371,7 @@ export function enrichJobMetadata(input: MetadataInput): JobMetadata {
   const seniority = senior
     ? fact(senior[0], [evidence('title', senior[0])])
     : null;
-  const industries = description.flatMap((line) => {
-    const match = line.match(
-      /^(?:company industry|industry|industries|sector)\s*:\s*(.{2,120})$/i
-    );
-    return match
-      ? [fact(match[1].trim(), [evidence('description', line)])]
-      : [];
-  });
+  const industries = extractIndustryLabels(input.description);
   return {
     version: METADATA_VERSION,
     employment: extractEmployment(input, warnings),

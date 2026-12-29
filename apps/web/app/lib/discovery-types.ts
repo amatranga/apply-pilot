@@ -1,4 +1,4 @@
-import type { JobMetadata } from '@applypilot/discovery';
+import type { JobMetadata, MatchResult } from '@applypilot/discovery';
 
 export type SavedSearch = {
   id: string;
@@ -25,19 +25,6 @@ type FilterEvaluation = {
   eligible: boolean;
   reasons: Array<{ code: string; message: string }>;
   unknowns: Array<{ code: string; message: string }>;
-};
-
-type MatchResult = {
-  score: number;
-  factors: Array<{
-    code: string;
-    points: number;
-    maximum: number;
-    explanation: string;
-  }>;
-  matchedSkills: string[];
-  missingSkills: string[];
-  warnings: string[];
 };
 
 export type Job = {

@@ -28,7 +28,7 @@ export type SkillGapReport = {
 };
 
 // Keep the original metadata vocabulary intact, with additional explicit
-// aliases and technologies for this on-demand comparison only.
+// aliases and technologies shared by reverse comparison and match scoring.
 const additionalPatterns: ReadonlyArray<readonly [string, RegExp]> = [
   ['React', /\breact(?:\.js|js)?\b(?![ -]native\b)/i],
   ['React Native', /\breact[ -]native\b/i],
@@ -97,13 +97,16 @@ const additionalPatterns: ReadonlyArray<readonly [string, RegExp]> = [
   ['OpenAI API', /\bopenai[ -]apis?\b/i],
   ['LLM integration', /\b(?:llm|large language model)[ -]integration\b/i],
 ];
-const vocabulary = new Map([...skillPatterns, ...additionalPatterns]);
+export const skillVocabulary = new Map([
+  ...skillPatterns,
+  ...additionalPatterns,
+]);
 
-function normalized(text: string) {
+export function normalizeSkillText(text: string) {
   return text.normalize('NFKC');
 }
 
-function excerpt(text: string, match: RegExpMatchArray) {
+export function skillExcerpt(text: string, match: RegExpMatchArray) {
   const start = match.index ?? 0;
   const end = start + match[0].length;
   // Surround the mention with context, without duplicating the whole JD.
@@ -121,6 +124,20 @@ function excerpt(text: string, match: RegExpMatchArray) {
   );
 }
 
+/** Shared textual matching. A skill mention is evidence, not a proficiency claim. */
+export function createSkillProfileEvidence(profile: SkillProfile | null) {
+  const primary = normalizeSkillText(profile?.primary.join('\n') ?? '');
+  const secondary = normalizeSkillText(profile?.secondary.join('\n') ?? '');
+  return (pattern: RegExp): SkillGap['profile'] =>
+    !profile
+      ? 'unavailable'
+      : pattern.test(primary)
+        ? 'primary'
+        : pattern.test(secondary)
+          ? 'secondary'
+          : 'not_listed';
+}
+
 export function compareJobSkills({
   description,
   profile,
@@ -130,27 +147,20 @@ export function compareJobSkills({
   profile: SkillProfile | null;
   resumes: SkillResume[];
 }): SkillGapReport {
-  const jd = normalized(description ?? '');
-  const primary = normalized(profile?.primary.join('\n') ?? '');
-  const secondary = normalized(profile?.secondary.join('\n') ?? '');
+  const jd = normalizeSkillText(description ?? '');
+  const profileEvidence = createSkillProfileEvidence(profile);
   const sources = resumes.map((r) => ({
     id: r.id,
-    text: normalized([r.summary, r.content].join('\n')),
+    text: normalizeSkillText([r.summary, r.content].join('\n')),
   }));
   const skills: SkillGap[] = [];
-  for (const [skill, pattern] of vocabulary) {
+  for (const [skill, pattern] of skillVocabulary) {
     const mention = jd.match(pattern);
     if (!mention) continue;
     skills.push({
       skill,
-      evidence: excerpt(jd, mention),
-      profile: !profile
-        ? 'unavailable'
-        : pattern.test(primary)
-          ? 'primary'
-          : pattern.test(secondary)
-            ? 'secondary'
-            : 'not_listed',
+      evidence: skillExcerpt(jd, mention),
+      profile: profileEvidence(pattern),
       resumeIds: sources.filter((r) => pattern.test(r.text)).map((r) => r.id),
     });
   }

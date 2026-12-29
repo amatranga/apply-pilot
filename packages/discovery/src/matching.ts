@@ -1,5 +1,9 @@
 /** Deterministic, explainable ranking. Scores indicate observed evidence, not hiring probability. */
-import { extractExperienceMentions } from './job-metadata';
+import {
+  extractExperienceMentions,
+  extractIndustryLabels,
+} from './job-metadata';
+import { alignJobSkills, type SkillAlignment } from './job-skill-alignment';
 
 export type MatchProfile = {
   skills: { primary: string[]; secondary: string[] };
@@ -12,8 +16,7 @@ export type MatchableJob = {
   company: string;
 };
 export type MatchFactor = {
-  code:
-    'TITLE' | 'PRIMARY_SKILLS' | 'SECONDARY_SKILLS' | 'EXPERIENCE' | 'INDUSTRY';
+  code: 'TITLE' | 'SKILL_ALIGNMENT' | 'EXPERIENCE' | 'INDUSTRY';
   points: number;
   maximum: number;
   applicable: boolean;
@@ -21,6 +24,9 @@ export type MatchFactor = {
 };
 export type MatchResult = {
   score: number;
+  /** Share of the 100 original points with assessable evidence, not confidence or hiring probability. */
+  evidenceCoverage: number;
+  skillAlignment: SkillAlignment;
   factors: MatchFactor[];
   matchedSkills: string[];
   missingSkills: string[];
@@ -64,15 +70,80 @@ function titleFit(title: string, targets: string[]): number | null {
     })
   );
 }
-function skillMatches(skills: string[], text: string) {
-  const distinct = unique(skills);
-  const matched = distinct.filter((skill) => containsPhrase(text, skill));
-  return {
-    matched,
-    missing: distinct.filter((skill) => !matched.includes(skill)),
-    total: distinct.length,
-  };
+function industryFit(description: string, preferences: string[]) {
+  const industries = unique(preferences);
+  if (!industries.length)
+    return {
+      points: 0,
+      applicable: false,
+      explanation: 'No preferred industries configured.',
+    };
+  const labels = extractIndustryLabels(description)
+    .map((item) => item.value)
+    .filter(
+      (value) =>
+        !/^(?:unknown|unspecified|not (?:specified|provided|available|disclosed|listed)|n\/?a|none|other|confidential|undisclosed|unclassified|any|varies)(?:[. ]*)$/i.test(
+          value
+        )
+    );
+  if (labels.length) {
+    const matched = industries.find((industry) =>
+      labels.some((label) => containsPhrase(label, industry))
+    );
+    return {
+      points: matched ? 10 : 0,
+      applicable: true,
+      explanation: matched
+        ? 'Preferred industry explicitly listed: ' + matched + '.'
+        : 'Explicit industry label(s) outside the preferred list: ' +
+          labels.join(', ') +
+          '.',
+    };
+  }
+  // Positive contextual evidence is intentionally narrow. Merely mentioning
+  // healthcare benefits, a programming technology, or a customer name is not
+  // a confirmed employer industry.
+  const contextual = description
+    .split(/\r?\n|[.!?](?=\s|$)/)
+    .filter(
+      (clause) =>
+        !/\b(?:benefits?|insurance coverage|wellness|employee perks|not|no)\b/i.test(
+          clause
+        )
+    );
+  const contextWords = [
+    'industry',
+    'sector',
+    'company',
+    'business',
+    'products',
+    'product',
+    'platform',
+    'software',
+    'services',
+    'solutions',
+  ];
+  const matched = industries.find((industry) =>
+    contextual.some((clause) =>
+      contextWords.some((word) => containsPhrase(clause, industry + ' ' + word))
+    )
+  );
+  return matched
+    ? {
+        points: 10,
+        applicable: true,
+        explanation:
+          'Preferred industry supported by product or sector wording: ' +
+          matched +
+          '.',
+      }
+    : {
+        points: 0,
+        applicable: false,
+        explanation: 'Employer industry is not established by the posting.',
+      };
 }
+
 /** Conservative: use lower bounds of explicit experience ranges, excluding preferred-only mentions. */
 function requiredExperience(description: string): number | null {
   const mentions = extractExperienceMentions(
@@ -89,7 +160,6 @@ export function matchJob(
   const factors: MatchFactor[] = [];
   const warnings: string[] = [];
   const description = job.description ?? '';
-  const evidence = `${job.title} ${description}`;
   const title = titleFit(job.title, profile.preferences.targetTitles);
   factors.push({
     code: 'TITLE',
@@ -103,36 +173,44 @@ export function matchJob(
   });
   if (title === null) warnings.push('Target titles not configured.');
 
-  const primary = skillMatches(profile.skills.primary, evidence);
-  const secondary = skillMatches(profile.skills.secondary, evidence);
+  const skillAlignment = alignJobSkills(job.description, profile.skills);
+  const skillsConfigured = [
+    ...profile.skills.primary,
+    ...profile.skills.secondary,
+  ].some((x) => x.trim());
+  const skillApplicable = skillsConfigured && skillAlignment.total > 0;
   factors.push({
-    code: 'PRIMARY_SKILLS',
-    maximum: 30,
-    points: primary.total
-      ? Math.round((primary.matched.length / primary.total) * 30)
+    code: 'SKILL_ALIGNMENT',
+    maximum: 40,
+    points: skillApplicable
+      ? Math.round(
+          (skillAlignment.weightedMatched / skillAlignment.weightedTotal) * 40
+        )
       : 0,
-    applicable: primary.total > 0 && description.trim().length > 0,
-    explanation: primary.total
-      ? `${primary.matched.length}/${primary.total} primary skills mentioned.`
-      : 'No primary skills configured.',
+    applicable: skillApplicable,
+    explanation: !skillsConfigured
+      ? 'No candidate skills configured.'
+      : !skillAlignment.total
+        ? 'No scorable skills recognized in the job description.'
+        : `${skillAlignment.matched}/${skillAlignment.total} job skill items evidenced in the profile (required skills weighted twice).`,
   });
-  factors.push({
-    code: 'SECONDARY_SKILLS',
-    maximum: 10,
-    points: secondary.total
-      ? Math.round((secondary.matched.length / secondary.total) * 10)
-      : 0,
-    applicable: secondary.total > 0 && description.trim().length > 0,
-    explanation: secondary.total
-      ? `${secondary.matched.length}/${secondary.total} secondary skills mentioned.`
-      : 'No secondary skills configured.',
-  });
-  if (!description)
+  if (!description.trim())
     warnings.push(
-      'Job description unavailable; skill evidence is limited to the title.'
+      'Job description unavailable; skill alignment cannot be evaluated.'
     );
-  if (!primary.total && !secondary.total)
-    warnings.push('No candidate skills configured.');
+  else if (!skillAlignment.total)
+    warnings.push(
+      'No scorable skills recognized in the job description; skill evidence is insufficient.'
+    );
+  else if (skillAlignment.total < 3)
+    warnings.push(
+      'Limited skill evidence: few job skill items were recognized.'
+    );
+  if (!skillsConfigured) warnings.push('No candidate skills configured.');
+  if (skillAlignment.ambiguousAlternatives)
+    warnings.push(
+      'Mixed skill alternatives could not be resolved and were not scored.'
+    );
 
   const required = requiredExperience(description);
   const experienceApplicable =
@@ -156,42 +234,36 @@ export function matchJob(
   if (required === null)
     warnings.push('No explicit years-of-experience requirement detected.');
 
-  const industries = unique(profile.preferences.preferredIndustries);
-  const industryMatches = industries.filter((industry) =>
-    containsPhrase(`${job.company} ${description}`, industry)
+  const industry = industryFit(
+    description,
+    profile.preferences.preferredIndustries
   );
-  factors.push({
-    code: 'INDUSTRY',
-    maximum: 10,
-    points: industries.length
-      ? Math.round((industryMatches.length / industries.length) * 10)
-      : 0,
-    applicable: industries.length > 0,
-    explanation: industries.length
-      ? `${industryMatches.length}/${industries.length} preferred industries mentioned.`
-      : 'No preferred industries configured.',
-  });
-  if (!industries.length) warnings.push('Preferred industries not configured.');
+  factors.push({ code: 'INDUSTRY', maximum: 10, ...industry });
+  if (!industry.applicable) warnings.push(industry.explanation);
 
-  const applicableFactors = factors.filter((factor) => factor.applicable);
-
-  const earned = applicableFactors.reduce(
-    (sum, factor) => sum + factor.points,
-    0
-  );
-
-  const possible = applicableFactors.reduce(
+  // Fixed 100-point denominator: do not inflate a title-only match to 100%.
+  // N/A means unassessed, not a confirmed mismatch. The independent coverage
+  // measure tells the user how much evidence was available for the score.
+  const applicable = factors.filter((factor) => factor.applicable);
+  const score = applicable.reduce((sum, factor) => sum + factor.points, 0);
+  const evidenceCoverage = applicable.reduce(
     (sum, factor) => sum + factor.maximum,
     0
   );
 
-  const score = possible > 0 ? Math.round((earned / possible) * 100) : 0;
-
   return {
     score,
+    evidenceCoverage,
+    skillAlignment,
     factors,
-    matchedSkills: unique([...primary.matched, ...secondary.matched]),
-    missingSkills: unique([...primary.missing, ...secondary.missing]),
+    matchedSkills: skillAlignment.items
+      .filter(
+        (item) => item.profile === 'primary' || item.profile === 'secondary'
+      )
+      .map((item) => item.skill),
+    missingSkills: skillAlignment.items
+      .filter((item) => item.profile === 'not_listed')
+      .map((item) => item.skill),
     warnings,
   };
 }

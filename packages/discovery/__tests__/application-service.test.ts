@@ -18,6 +18,7 @@ vi.mock('../src/preparation/generate-answer', () => ({
 import {
   createApplication,
   applicationDetail,
+  listApplications,
   changeApplication,
   beginPreparation,
   exportApplication,
@@ -242,6 +243,9 @@ beforeEach(async () => {
         app && where.id === app.id ? { ...app, jobPosting: { ...job } } : null
       ),
       findUnique: vi.fn(async () => app),
+      findMany: vi.fn(async ({ where }: { where: { status?: string } }) =>
+        where.status ? [] : [{ ...app, jobPosting: { ...job } }]
+      ),
       create: vi.fn(
         async ({ data }: { data: Record<string, unknown> }) =>
           (app = {
@@ -643,4 +647,16 @@ describe('application worker (mocked persistence and AI services)', () => {
     expect(prepareResume).not.toHaveBeenCalled();
     expect(app.status).toBe('READY_FOR_REVIEW');
   });
+});
+
+it('uses the same current score and evidence coverage in the application list and detail', async () => {
+  const list = await listApplications();
+  const detail = await applicationDetail('app');
+  expect(list[0]).toMatchObject({
+    score: detail.review.match.score,
+    evidenceCoverage: detail.review.match.evidenceCoverage,
+  });
+  expect(detail.review.match.factors.map((factor) => factor.code)).toContain(
+    'SKILL_ALIGNMENT'
+  );
 });

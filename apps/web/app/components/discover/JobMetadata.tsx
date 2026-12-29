@@ -1,8 +1,12 @@
 import type { JobMetadata as Metadata } from '@applypilot/discovery';
+import {
+  formatCompensation,
+  type CompensationInput,
+} from '@applypilot/discovery/compensation-display';
 
 import PersistentDetails from '../PersistentDetails';
 
-type Props = { id: string; metadata?: Metadata | null };
+type Props = CompensationInput & { id: string; metadata?: Metadata | null };
 
 const sourceLabels = {
   provider: 'Provider field',
@@ -29,22 +33,13 @@ function Evidence({
   );
 }
 
-function payText(pay: NonNullable<Metadata['salary']>) {
-  const format = (value: number) => value.toLocaleString('en-US');
-  const range =
-    pay.min !== null && pay.max !== null
-      ? pay.min === pay.max
-        ? format(pay.min)
-        : `${format(pay.min)}–${format(pay.max)}`
-      : pay.max !== null
-        ? `up to ${format(pay.max)}`
-        : pay.min !== null
-          ? `from ${format(pay.min)}`
-          : 'Amount unknown';
-  return `${range} ${pay.currency ?? '(currency unspecified)'}${pay.period ? ` / ${pay.period.toLowerCase()}` : ' (period unspecified)'}`;
-}
-
-export default function JobMetadata({ id, metadata }: Props) {
+export default function JobMetadata({
+  id,
+  metadata,
+  salaryMinUsd,
+  salaryMaxUsd,
+}: Props) {
+  const pay = formatCompensation({ metadata, salaryMinUsd, salaryMaxUsd });
   if (!metadata) {
     return <p>Metadata evidence unavailable for this older posting.</p>;
   }
@@ -56,12 +51,12 @@ export default function JobMetadata({ id, metadata }: Props) {
       <p>Workplace: {metadata.workplace.value}</p>
       <Evidence items={metadata.workplace.evidence} />
       <p>
-        Reported compensation:{' '}
-        {metadata.salary ? payText(metadata.salary) : 'Not found'}
-        {metadata.salary &&
-          (metadata.salary.comparable && metadata.salary.max !== null
-            ? ' — annual USD maximum available for filtering'
-            : ' — no comparable annual USD maximum for filtering')}
+        Reported compensation: {pay.text}
+        {pay.filterable
+          ? ' — annual USD maximum available for filtering'
+          : pay.note
+            ? ' — ' + pay.note
+            : ''}
       </p>
       {metadata.salary && <Evidence items={metadata.salary.evidence} />}
       <p>Seniority (title): {metadata.seniority?.value ?? 'Unspecified'}</p>
