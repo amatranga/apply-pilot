@@ -506,10 +506,10 @@ p[role='status']:not(:empty) {
 .saved-search-card > p {
   margin: 7px 0 10px;
 }
-.saved-search-card .actions {
+.saved-search-card .actions:not(:where(.confirmation-dialog *)) {
   gap: 6px;
 }
-.saved-search-card button {
+.saved-search-card button:not(:where(.confirmation-dialog *)) {
   min-height: 32px;
   padding: 5px 8px;
   font-size: 0.79rem;
@@ -773,7 +773,7 @@ p[role='status']:not(:empty) {
 .disclosure-body textarea {
   max-width: 100%;
 }
-.disclosure-body button {
+.disclosure-body button:not(:where(.confirmation-dialog *)) {
   margin-bottom: 3px;
 }
 .document-preview {
@@ -1289,5 +1289,60 @@ p[role='status']:not(:empty) {
   .import-review-summary,
   .import-duplicate {
     padding: 10px;
+  }
+}
+
+/* Destructive actions and shared modal confirmation. */
+.application-row-actions {
+  flex-shrink: 0;
+  justify-content: flex-end;
+}
+.button-outline-danger {
+  color: var(--danger);
+  border-color: #dca7ae;
+}
+.button-outline-danger:hover:not(:disabled) {
+  background: var(--danger-bg);
+  border-color: var(--danger);
+}
+.button-danger {
+  background: var(--danger);
+  color: white;
+  border-color: var(--danger);
+}
+.button-danger:hover:not(:disabled) {
+  background: #822531;
+  color: white;
+  border-color: #822531;
+}
+.confirmation-dialog {
+  width: min(490px, calc(100% - 32px));
+  max-height: calc(100% - 32px);
+  overflow: auto;
+  box-sizing: border-box;
+  color: var(--ink);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 24px;
+  box-shadow: 0 18px 55px #13263b38;
+}
+.confirmation-dialog::backdrop {
+  background: #17283b88;
+}
+.confirmation-dialog h2 {
+  margin-top: 0;
+}
+.confirmation-dialog-actions {
+  justify-content: flex-end;
+  margin-top: 20px;
+}
+@media (max-width: 600px) {
+  .application-list-row {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+  .application-row-actions {
+    justify-content: flex-start;
   }
 }

@@ -1,9 +1,12 @@
 'use client';
 import Link from 'next/link';
+import { useState } from 'react';
+import ConfirmationDialog from '../components/ConfirmationDialog';
 import useApiToken from '../hooks/useApiToken';
-import { useUiState } from '../contexts/AppProviders';
+import { useSession, useUiState } from '../contexts/AppProviders';
 import { useApiCache, useCached } from '../hooks/useApiCache';
-import { keys } from '../lib/cache-keys';
+import { keys, isJobs } from '../lib/cache-keys';
+import type { JobsResponse } from '../lib/discovery-types';
 import type { ApplicationList } from '@applypilot/discovery/application-service';
 
 const statusLabel = (s: string) =>
@@ -17,6 +20,14 @@ const priorityLabel = (n: number) =>
 export default function Applications() {
   const [token] = useApiToken();
   const api = useApiCache();
+  const { ui } = useSession();
+  const [target, setTarget] = useState<ApplicationList[number] | null>(null);
+  const [deleteError, setDeleteError] = useState('');
+  const [deleting, setDeleting] = useUiState(
+    'applications:list:deleting',
+    false
+  );
+  const [message, setMessage] = useUiState('applications:list:message', '');
   const cached = useCached<{ applications: ApplicationList }>(
     keys.applications
   );
@@ -55,6 +66,100 @@ export default function Applications() {
       setBusy(false);
     }
   }
+
+  function openDelete(application: ApplicationList[number]) {
+    setDeleteError('');
+    setMessage('');
+    setTarget(application);
+  }
+
+  async function confirmDelete() {
+    if (!target || deleting || !token) return;
+    const { id, jobPostingId } = target;
+    const workspace = keys.application(id);
+    const endpoints = [
+      keys.requirements(jobPostingId),
+      keys.tailoring(jobPostingId),
+      keys.answers(jobPostingId),
+      keys.skillGaps(jobPostingId),
+    ];
+    // An in-flight direct preparation action from this session could otherwise
+    // race with destruction. Server-side checks also cover other sessions.
+    if (
+      [workspace, ...endpoints, 'prepare:' + jobPostingId].some((key) =>
+        ui.read(key + ':busy', false)
+      )
+    ) {
+      setDeleteError(
+        'An operation for this job is still in progress. Wait for it to finish, then retry.'
+      );
+      return;
+    }
+    setDeleting(true);
+    setDeleteError('');
+    try {
+      await api.request<{
+        deleted: true;
+        applicationId: string;
+        jobPostingId: string;
+      }>(workspace, { method: 'DELETE' });
+    } catch (error) {
+      setDeleteError(error instanceof Error ? error.message : String(error));
+      setDeleting(false);
+      return;
+    }
+    try {
+      await api.update<{ applications: ApplicationList }>(
+        (key) => key === keys.applications,
+        (value) => ({
+          ...value,
+          applications: value.applications.filter((a) => a.id !== id),
+        })
+      );
+      await api.remove((key) => key === workspace || endpoints.includes(key));
+      // Clear only the deleted job's prepared content and workspace UI state.
+      const prefixes = [
+        workspace,
+        ...endpoints,
+        'prepare:' + jobPostingId,
+        'job:' + jobPostingId,
+      ];
+      ui.clear((key) =>
+        prefixes.some((prefix) => {
+          const bare = key.startsWith('details:') ? key.slice(8) : key;
+          return bare === prefix || bare.startsWith(prefix + ':');
+        })
+      );
+      // Preserve loaded discovery pages/filters and the posting. Remove the
+      // deleted evaluation from them until the worker rebuilds it.
+      await api.update<JobsResponse>(
+        isJobs,
+        (value) => ({
+          ...value,
+          jobs: value.jobs.map((job) =>
+            job.id === jobPostingId
+              ? {
+                  ...job,
+                  evaluation: null,
+                  match: null,
+                  evidenceCoverage: null,
+                }
+              : job
+          ),
+        }),
+        true
+      );
+      setMessage('Application and its prepared records deleted.');
+    } catch {
+      setMessage(
+        'Application deleted. Refresh applications and jobs to see current data.'
+      );
+    } finally {
+      setTarget(null);
+      setDeleting(false);
+    }
+  }
+
   return (
     <main>
       <div className="page-heading">
@@ -69,7 +174,7 @@ export default function Applications() {
           </div>
           <button
             className="button-primary"
-            disabled={!token || busy}
+            disabled={!token || busy || deleting}
             onClick={() => void load()}
           >
             {busy
@@ -80,6 +185,7 @@ export default function Applications() {
           </button>
         </div>
         {error && <p role="alert">{error}</p>}
+        <p role="status">{message}</p>
         {cached?.stale && (
           <p role="status">
             Application records may be outdated. Refresh to see current
@@ -190,12 +296,23 @@ export default function Applications() {
                 </div>
                 <p className="muted small">Updated {date(a.updatedAt)}</p>
               </div>
-              <Link
-                className="button-link"
-                href={'/applications/' + encodeURIComponent(a.id)}
-              >
-                Open workspace
-              </Link>
+              <div className="actions application-row-actions">
+                <Link
+                  className="button-link"
+                  href={'/applications/' + encodeURIComponent(a.id)}
+                >
+                  Open workspace
+                </Link>
+                <button
+                  className="button-outline-danger"
+                  disabled={!token || busy || deleting}
+                  aria-haspopup="dialog"
+                  aria-label={`Delete ${a.job.title} at ${a.job.company}`}
+                  onClick={() => openDelete(a)}
+                >
+                  Delete
+                </button>
+              </div>
             </li>
           ))}
         </ul>
@@ -207,6 +324,44 @@ export default function Applications() {
           <Link href="/discover">Go to Discovery</Link>
         </p>
       )}
+      <ConfirmationDialog
+        open={target !== null}
+        title="Delete application?"
+        confirmLabel="Delete permanently"
+        pendingLabel="Deleting…"
+        busy={deleting}
+        confirmDisabled={!token}
+        error={deleteError}
+        onCancel={() => setTarget(null)}
+        onConfirm={confirmDelete}
+      >
+        {target && (
+          <>
+            <p>
+              <strong>{target.job.title}</strong> · {target.job.company}
+            </p>
+            <p>
+              This permanently deletes the workspace, preparation history,
+              approval packages, tailored resumes, questions and answers, and
+              saved evaluation and requirements for this job. Unsaved drafts
+              will also be cleared.
+            </p>
+            <p className="muted small">
+              The original job, master resumes and career history stay intact.
+              Discovery may recalculate the job’s eligibility and match. This
+              cannot be undone.
+            </p>
+            {['SUBMITTED', 'INTERVIEWING', 'OFFER', 'ACCEPTED'].includes(
+              target.status
+            ) && (
+              <p className="notice notice-warning">
+                This removes local tracking only. It does not withdraw an
+                application from the employer.
+              </p>
+            )}
+          </>
+        )}
+      </ConfirmationDialog>
     </main>
   );
 }

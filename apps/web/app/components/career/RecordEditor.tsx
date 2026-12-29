@@ -1,4 +1,5 @@
 'use client';
+import { ConfirmButton } from '../ConfirmationDialog';
 import { useUiState } from '../../contexts/AppProviders';
 import { useApiCache } from '../../hooks/useApiCache';
 import PersistentDetails from '../PersistentDetails';
@@ -235,21 +236,30 @@ export default function RecordEditor({
             <button disabled={busy || stale} onClick={() => open(record)}>
               Edit
             </button>{' '}
-            <button
-              disabled={busy || stale}
-              onClick={() => {
-                if (
-                  window.confirm(
-                    resource === 'experience'
-                      ? 'Delete this experience and all its accomplishments?'
-                      : 'Delete this record?'
-                  )
-                )
-                  void mutate('DELETE', record.id);
-              }}
+            <ConfirmButton
+              triggerLabel="Delete"
+              title="Delete record?"
+              confirmLabel="Delete permanently"
+              pendingLabel="Deleting…"
+              disabled={busy || stale || !token}
+              action={() => mutate('DELETE', record.id)}
             >
-              Delete
-            </button>
+              <p>
+                <strong>
+                  {String(
+                    record.title ?? record.name ?? record.institution ?? title
+                  )}
+                </strong>
+                {resource === 'experience' &&
+                  ` · ${String(record.employer ?? '')}`}
+              </p>
+              <p>
+                {resource === 'experience'
+                  ? 'Delete this experience and all its accomplishments?'
+                  : 'Delete this record?'}{' '}
+                This cannot be undone.
+              </p>
+            </ConfirmButton>
           </div>
         </article>
       ))}

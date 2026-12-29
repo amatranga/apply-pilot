@@ -9,6 +9,11 @@ import {
 } from '@applypilot/discovery';
 import { authorized } from '../../../_lib/auth';
 import { prepareAnswer } from '@applypilot/discovery/preparation/generate-answer';
+import {
+  preparationOwner,
+  savePreparation,
+  preparationConflict,
+} from '@applypilot/discovery/preparation/preparation-owner';
 import { loadAnswerContext } from '../../../_lib/application-answers';
 import { PROFILE_ID } from '../../../_lib/tailoring';
 
@@ -96,6 +101,7 @@ export async function POST(request: Request, context: Context) {
   if (!parsed.success)
     return error('Invalid question or generation request.', 400);
   const action = parsed.data;
+  const owner = action.action === 'create' ? await preparationOwner(id) : null;
   const input = await loadAnswerContext(id);
   if (!input.ok) return error(input.error, input.status);
   if (action.action === 'create') {
@@ -107,14 +113,26 @@ export async function POST(request: Request, context: Context) {
         'This question requires manual mode. Do not send personal declarations to AI.',
         422
       );
-    const count = await prisma.applicationQuestion.count({
-      where: questionWhere(id),
-    });
-    if (count >= 50) return error('Maximum 50 questions per job.', 422);
-    const question = await prisma.applicationQuestion.create({
-      data: { ...questionWhere(id), ...action.input },
-    });
-    return NextResponse.json({ question }, { status: 201 });
+    try {
+      const question = await savePreparation(id, owner, async (db) => {
+        const count = await db.applicationQuestion.count({
+          where: questionWhere(id),
+        });
+        if (count >= 50) return null;
+        return db.applicationQuestion.create({
+          data: { ...questionWhere(id), ...action.input },
+        });
+      });
+      if (!question) return error('Maximum 50 questions per job.', 422);
+      return NextResponse.json({ question }, { status: 201 });
+    } catch (cause) {
+      if (preparationConflict(cause))
+        return error(
+          'Application changed while saving. Refresh and retry.',
+          409
+        );
+      throw cause;
+    }
   }
   const result = await prepareAnswer(
     id,

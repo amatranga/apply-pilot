@@ -1,4 +1,5 @@
 'use client';
+import { ConfirmButton } from '../ConfirmationDialog';
 import Link from 'next/link';
 import { useEffect } from 'react';
 import useApiToken from '../../hooks/useApiToken';
@@ -429,30 +430,30 @@ export default function ApplicationWorkspace({ id }: { id: string }) {
                     ))}
                   </select>
                 </label>
-                <button
+                <ConfirmButton
+                  triggerLabel="Confirm status change"
+                  title="Confirm status change?"
+                  confirmLabel="Confirm change"
+                  pendingLabel="Updating…"
+                  variant="default"
                   disabled={busy || !transition || !!cached?.stale || !!active}
-                  onClick={() => {
-                    if (
-                      window.confirm(
-                        transition === 'SUBMITTED'
-                          ? 'Confirm you have already submitted this application manually. ApplyPilot will not submit anything.'
-                          : 'Confirm status change to ' +
-                              label(transition) +
-                              '?'
-                      )
-                    )
-                      void act({
-                        action: 'transition',
-                        status: transition as Extract<
-                          ApplicationAction,
-                          { action: 'transition' }
-                        >['status'],
-                        acknowledge: true,
-                      });
-                  }}
+                  action={() =>
+                    act({
+                      action: 'transition',
+                      status: transition as Extract<
+                        ApplicationAction,
+                        { action: 'transition' }
+                      >['status'],
+                      acknowledge: true,
+                    })
+                  }
                 >
-                  Confirm status change
-                </button>
+                  <p>
+                    {transition === 'SUBMITTED'
+                      ? 'Confirm you have already submitted this application manually. ApplyPilot will not submit anything.'
+                      : 'Confirm status change to ' + label(transition) + '?'}
+                  </p>
+                </ConfirmButton>
               </>
             ) : (
               <p className="muted">No manual transitions available.</p>

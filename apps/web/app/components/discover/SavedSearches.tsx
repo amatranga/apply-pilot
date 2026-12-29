@@ -1,4 +1,5 @@
 'use client';
+import { ConfirmButton } from '../ConfirmationDialog';
 
 import { useUiState } from '../../contexts/AppProviders';
 import { useApiCache, useCached } from '../../hooks/useApiCache';
@@ -89,19 +90,22 @@ function SearchRow({
         >
           {open ? 'Hide History' : 'History'}
         </button>{' '}
-        <button
+        <ConfirmButton
+          triggerLabel="Delete"
+          title="Delete saved search?"
+          confirmLabel="Delete search"
+          pendingLabel="Deleting…"
           disabled={busy}
-          onClick={() => {
-            if (
-              window.confirm(
-                `Delete "${s.name}"? Discovered jobs and history will be retained.`
-              )
-            )
-              void operate(() => onDeleteSearch(s.id));
-          }}
+          action={() => operate(() => onDeleteSearch(s.id))}
         >
-          Delete
-        </button>
+          <p>
+            <strong>{s.name}</strong>
+          </p>
+          <p>This removes the saved search and stops future scheduled runs.</p>
+          <p className="muted small">
+            Previously discovered jobs and search history will be retained.
+          </p>
+        </ConfirmButton>
       </div>
       {open && (
         <div className="search-history">
