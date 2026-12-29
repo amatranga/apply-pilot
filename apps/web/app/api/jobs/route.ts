@@ -1,5 +1,9 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@applypilot/database';
+import {
+  jobSourceWhere,
+  type JobSourceFilter,
+} from '@applypilot/discovery/job-source-filter';
 import { authorized } from '../_lib/auth';
 import {
   CandidateProfileInputSchema,
@@ -15,8 +19,10 @@ export async function GET(request: Request) {
   const url = new URL(request.url);
   const hours = Number(url.searchParams.get('hours') ?? 168);
   const page = Number(url.searchParams.get('page') ?? 1);
+  const source = url.searchParams.get('source') ?? 'all';
   const pageSize = 100;
   if (
+    !['all', 'automated', 'manual'].includes(source) ||
     !Number.isInteger(hours) ||
     hours < 1 ||
     hours > 720 ||
@@ -25,12 +31,28 @@ export async function GET(request: Request) {
     page > 10000
   )
     return NextResponse.json(
-      { error: 'Invalid hours or page' },
+      { error: 'Invalid hours, page or source' },
       { status: 400 }
     );
   const now = new Date();
-  const where = {
-    postedAt: { gte: new Date(now.getTime() - hours * 3600000), lte: now },
+  const where = jobSourceWhere(source as JobSourceFilter, hours, now);
+  const sourceInclude = {
+    sources: { select: { provider: true, firstSeenAt: true } },
+  } as const;
+  const withSources = <
+    T extends { sources: Array<{ provider: string; firstSeenAt: Date }> },
+  >(
+    job: T
+  ) => {
+    const { sources, ...fields } = job;
+    const added = sources
+      .filter((s) => s.provider === 'manual')
+      .map((s) => s.firstSeenAt.getTime());
+    return {
+      ...fields,
+      providers: [...new Set(sources.map((s) => s.provider))].sort(),
+      manualAddedAt: added.length ? new Date(Math.min(...added)) : null,
+    };
   };
   const profile = await prisma.candidateProfile.findUnique({
     where: { id: 'primary' },
@@ -40,7 +62,12 @@ export async function GET(request: Request) {
     const [jobs, total] = await Promise.all([
       prisma.jobPosting.findMany({
         where,
-        orderBy: [{ postedAt: 'desc' }, { id: 'asc' }],
+        include: sourceInclude,
+        orderBy: [
+          { postedAt: { sort: 'desc', nulls: 'last' } },
+          { firstSeenAt: 'desc' },
+          { id: 'asc' },
+        ],
         skip,
         take: pageSize,
       }),
@@ -49,7 +76,7 @@ export async function GET(request: Request) {
     return NextResponse.json({
       profileConfigured: false,
       jobs: jobs.map((job) => ({
-        ...job,
+        ...withSources(job),
         evaluation: null,
         match: null,
         evidenceCoverage: null,
@@ -89,11 +116,12 @@ export async function GET(request: Request) {
   });
   const rows = await prisma.jobEvaluation.findMany({
     where: { id: { in: validIds }, profileId: profile.id },
-    include: { jobPosting: true },
+    include: { jobPosting: { include: sourceInclude } },
     orderBy: [
       { eligible: 'desc' },
       { score: 'desc' },
-      { jobPosting: { postedAt: 'desc' } },
+      { jobPosting: { postedAt: { sort: 'desc', nulls: 'last' } } },
+      { jobPosting: { firstSeenAt: 'desc' } },
       { jobPostingId: 'asc' },
     ],
     skip,
@@ -106,7 +134,7 @@ export async function GET(request: Request) {
         row.inputHash === evaluationInputHash(row.jobPosting, candidate)
     )
     .map((row) => ({
-      ...row.jobPosting,
+      ...withSources(row.jobPosting),
       evaluation: row.evaluation,
       match: row.match,
       evidenceCoverage: row.evidenceCoverage,

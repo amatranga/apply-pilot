@@ -7,6 +7,8 @@ interface SearchFormProps {
   onIntervalMinutesChange: (interval: number) => void;
   onSearch: () => void;
   onRefresh: () => void;
+  onAddJob: () => void;
+  importDisabled?: boolean;
   message: string;
   disabled?: boolean;
 }
@@ -20,6 +22,8 @@ export default function SearchForm({
   onIntervalMinutesChange,
   onSearch,
   onRefresh,
+  onAddJob,
+  importDisabled,
   message,
   disabled,
 }: SearchFormProps) {
@@ -66,6 +70,9 @@ export default function SearchForm({
           </button>{' '}
           <button disabled={disabled} onClick={onRefresh}>
             Refresh jobs
+          </button>
+          <button disabled={importDisabled} onClick={onAddJob}>
+            Add job
           </button>
         </div>
       </div>

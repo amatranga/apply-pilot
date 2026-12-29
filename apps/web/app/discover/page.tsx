@@ -2,6 +2,9 @@
 
 import CandidateProfileEditor from '../components/discover/CandidateProfileEditor';
 import SearchForm from '../components/discover/SearchForm';
+import JobImportForm, {
+  type ImportedJob,
+} from '../components/discover/JobImportForm';
 import SavedSearches from '../components/discover/SavedSearches';
 import DiscoveredJobs from '../components/discover/DiscoveredJobs';
 import useApiToken from '../hooks/useApiToken';
@@ -16,6 +19,7 @@ import {
   isAnswers,
   isSkillGaps,
   isApplications,
+  type JobSourceFilter,
 } from '../lib/cache-keys';
 import type { SavedSearch, JobsResponse } from '../lib/discovery-types';
 
@@ -31,6 +35,13 @@ export default function Home() {
     1440
   );
   const [page, setPage] = useUiState('discover:page', 1);
+  const [source, setSource] = useUiState<JobSourceFilter>(
+    'discover:source',
+    'all'
+  );
+  const [importOpen, setImportOpen] = useUiState('import:open', false);
+  const [importBusy] = useUiState('import:busy', false);
+  const [, setImportMessage] = useUiState('import:message', '');
   const [showExcluded, setShowExcluded] = useUiState(
     'discover:showExcluded',
     false
@@ -38,11 +49,11 @@ export default function Home() {
   const [message, setMessage] = useUiState('discover:message', '');
   const [busy, setBusy] = useUiState('discover:busy', false);
   const searches = useCached<{ searches: SavedSearch[] }>(keys.searches);
-  const jobPage = useCached<JobsResponse>(keys.jobs(page));
+  const jobPage = useCached<JobsResponse>(keys.jobs(page, source));
   const previousPage = useCached<JobsResponse>(
-    keys.jobs(Math.max(1, page - 1))
+    keys.jobs(Math.max(1, page - 1), source)
   );
-  const nextPageCache = useCached<JobsResponse>(keys.jobs(page + 1));
+  const nextPageCache = useCached<JobsResponse>(keys.jobs(page + 1, source));
   const api = useApiCache();
 
   async function loadSearches() {
@@ -146,11 +157,47 @@ export default function Home() {
             isApplications(key)
         );
       }
-      const data = await api.load<JobsResponse>(keys.jobs(nextPage));
+      const data = await api.load<JobsResponse>(keys.jobs(nextPage, source));
       setPage(data.page);
       setMessage('Jobs refreshed');
     } catch (error) {
       setMessage(String(error));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function switchSource(next: JobSourceFilter) {
+    if (next === source) return;
+    setSource(next);
+    setPage(1);
+    setBusy(true);
+    try {
+      await api.load<JobsResponse>(keys.jobs(1, next));
+    } catch (error) {
+      setMessage(String(error));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function imported(result: ImportedJob) {
+    await api.invalidate(
+      (key) =>
+        isJobs(key) ||
+        (result.updated &&
+          (isRequirements(key) ||
+            isTailoring(key) ||
+            isAnswers(key) ||
+            isSkillGaps(key) ||
+            isApplications(key)))
+    );
+    setSource('manual');
+    setPage(1);
+    setShowExcluded(true);
+    setBusy(true);
+    try {
+      await api.load<JobsResponse>(keys.jobs(1, 'manual'));
     } finally {
       setBusy(false);
     }
@@ -173,9 +220,15 @@ export default function Home() {
           onIntervalMinutesChange={setIntervalMinutes}
           onSearch={search}
           onRefresh={() => void refresh()}
+          onAddJob={() => {
+            setImportMessage('');
+            setImportOpen(true);
+          }}
+          importDisabled={importOpen || importBusy || busy || !token}
           message={message}
           disabled={busy || !token}
         />
+        <JobImportForm token={token} onImported={imported} />
       </section>
       <div className="discovery-layout">
         <aside className="discovery-sidebar">
@@ -207,6 +260,8 @@ export default function Home() {
             pendingCount={jobPage?.value.pendingCount ?? 0}
             profileConfigured={jobPage?.value.profileConfigured ?? false}
             showExcluded={showExcluded}
+            source={source}
+            onSourceChange={(next) => void switchSource(next)}
             onShowExcludedChange={setShowExcluded}
             onPreviousPage={() => void refresh(page - 1, false)}
             onNextPage={() => void refresh(page + 1, false)}

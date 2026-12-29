@@ -15,6 +15,8 @@ const sourceLabels = {
   title: 'Job title',
   highlights: 'Provider highlights',
   legacy: 'Previously stored value',
+  manual: 'User-reviewed field',
+  page: 'Structured job page',
 };
 
 function Evidence({
@@ -46,6 +48,25 @@ export default function JobMetadata({
   return (
     <PersistentDetails stateKey={`job:${id}:metadata`}>
       <summary>Job metadata and evidence</summary>
+      {metadata.importOrigins && (
+        <div className="import-provenance">
+          <h4>Manual import field sources</h4>
+          <ul>
+            {Object.entries(metadata.importOrigins).map(([field, origin]) => (
+              <li key={field}>
+                {field.replace(/([A-Z])/g, ' $1')}:{' '}
+                {origin === 'page'
+                  ? 'Structured job page'
+                  : origin === 'user'
+                    ? 'User-provided / reviewed'
+                    : origin === 'description'
+                      ? 'Job description'
+                      : 'Unknown'}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
       <p>Employment: {metadata.employment.value.replaceAll('_', ' ')}</p>
       <Evidence items={metadata.employment.evidence} />
       <p>Workplace: {metadata.workplace.value}</p>

@@ -34,6 +34,8 @@ export type Job = {
   description?: string | null;
   location: string | null;
   postedAt: string | null;
+  providers?: string[];
+  manualAddedAt?: string | null;
   canonicalApplyUrl: string | null;
   workplaceType?: string;
   employmentType: string;

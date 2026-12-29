@@ -197,4 +197,56 @@ describe('discovery metadata persistence', () => {
     expect(result).toEqual({ jobsFound: 2, jobsNew: 2 });
     expect(posting.findUnique).not.toHaveBeenCalled();
   });
+
+  it('refreshes automated source evidence without overwriting manually protected posting details', async () => {
+    source.findUnique.mockResolvedValue({
+      id: 'automated-source',
+      jobPosting: {
+        id: 'job-id',
+        identityKey: null,
+        canonicalApplyUrl: null,
+        sources: [{ id: 'manual-source' }],
+      },
+    });
+    await executeDiscovery('run', {
+      provider: 'jsearch',
+      search: async () => [job('Changed automated text')],
+    });
+    expect(source.update).toHaveBeenCalledTimes(1);
+    expect(posting.update).toHaveBeenCalledWith({
+      where: { id: 'job-id' },
+      data: { lastSeenAt: expect.any(Date) },
+    });
+  });
+  it('recognizes an alternate manual URL without creating another posting', async () => {
+    const fresh = {
+      ...job('React'),
+      applyUrl: 'https://linkedin.com/jobs/view/123456789',
+    };
+    source.findUnique.mockResolvedValueOnce(null).mockResolvedValueOnce({
+      id: 'manual-source',
+      jobPosting: {
+        id: 'manual-job',
+        identityKey: 'old-key',
+        canonicalApplyUrl: fresh.applyUrl,
+        sources: [{ id: 'manual-source' }],
+      },
+    });
+    posting.findUnique.mockResolvedValue(null);
+    await executeDiscovery('run', {
+      provider: 'jsearch',
+      search: async () => [fresh],
+    });
+    expect(posting.create).not.toHaveBeenCalled();
+    expect(source.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        jobPostingId: 'manual-job',
+        provider: 'jsearch',
+      }),
+    });
+    expect(posting.update).toHaveBeenCalledWith({
+      where: { id: 'manual-job' },
+      data: { lastSeenAt: expect.any(Date) },
+    });
+  });
 });
