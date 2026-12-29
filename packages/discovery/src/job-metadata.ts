@@ -10,7 +10,9 @@ export type Source =
   | 'description'
   | 'title'
   | 'highlights'
-  | 'legacy';
+  | 'legacy'
+  | 'manual'
+  | 'page';
 export type Evidence = { source: Source; text: string };
 type Fact<T> = { value: T; evidence: Evidence[] };
 export type PayPeriod = 'YEAR' | 'MONTH' | 'WEEK' | 'DAY' | 'HOUR';
@@ -25,6 +27,7 @@ export type Pay = {
 };
 export type JobMetadata = {
   version: string;
+  importOrigins?: Record<string, 'page' | 'description' | 'user' | 'unknown'>;
   employment: Fact<EmploymentType>;
   workplace: Fact<WorkplaceType>;
   salary: Pay | null;

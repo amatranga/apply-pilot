@@ -1,10 +1,13 @@
+import type { JobSourceFilter } from '@applypilot/discovery/job-source-filter';
+export type { JobSourceFilter };
 export const keys = {
   applications: '/api/applications',
   application: (id: string) => `/api/applications/${encodeURIComponent(id)}`,
   profile: '/api/profile',
   searches: '/api/searches',
   runs: (id: string) => `/api/searches/${encodeURIComponent(id)}/runs`,
-  jobs: (page: number) => `/api/jobs?page=${page}`,
+  jobs: (page: number, source: JobSourceFilter = 'all') =>
+    `/api/jobs?page=${page}${source === 'all' ? '' : '&source=' + source}`,
   career: (resumes: boolean) => `career:${resumes ? 'resumes' : 'history'}`,
   requirements: (id: string) =>
     `/api/jobs/${encodeURIComponent(id)}/requirements`,

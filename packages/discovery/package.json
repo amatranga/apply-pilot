@@ -9,7 +9,9 @@
     "./preparation/*": "./src/preparation/*.ts",
     "./application-workspace": "./src/application-workspace.ts",
     "./application-service": "./src/application-service.ts",
-    "./application-worker": "./src/application-worker.ts"
+    "./application-worker": "./src/application-worker.ts",
+    "./imports/*": "./src/imports/*.ts",
+    "./job-source-filter": "./src/job-source-filter.ts"
   },
   "scripts": {
     "test": "vitest run"

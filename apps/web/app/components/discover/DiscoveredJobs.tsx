@@ -6,6 +6,7 @@ import JobMetadata from './JobMetadata';
 import CompensationSummary from './CompensationSummary';
 import MatchBreakdown from './MatchBreakdown';
 import SkillGaps from './SkillGaps';
+import type { JobSourceFilter } from '../../lib/cache-keys';
 import type { Job } from '../../lib/discovery-types';
 import PersistentDetails from '../PersistentDetails';
 
@@ -19,6 +20,8 @@ interface DiscoveredJobsProps {
   pendingCount: number;
   profileConfigured: boolean;
   showExcluded: boolean;
+  source: JobSourceFilter;
+  onSourceChange: (source: JobSourceFilter) => void;
   onShowExcludedChange: (show: boolean) => void;
   onPreviousPage: () => void;
   onNextPage: () => void;
@@ -34,6 +37,8 @@ export default function DiscoveredJobs({
   pendingCount,
   profileConfigured,
   showExcluded,
+  source,
+  onSourceChange,
   onShowExcludedChange,
   onPreviousPage,
   onNextPage,
@@ -76,6 +81,21 @@ export default function DiscoveredJobs({
           </p>
         )}
         <div className="result-filter">
+          <label className="source-filter">
+            Discovery source
+            <select
+              aria-label="Discovery source"
+              value={source}
+              disabled={busy || !token}
+              onChange={(e) =>
+                onSourceChange(e.target.value as JobSourceFilter)
+              }
+            >
+              <option value="all">All jobs</option>
+              <option value="automated">Automated</option>
+              <option value="manual">Manually added</option>
+            </select>
+          </label>
           <span className="muted">
             {excludedCount} excluded of {jobs.length} loaded jobs.
           </span>
@@ -108,6 +128,10 @@ export default function DiscoveredJobs({
                 </h3>
                 <p className="company">{job.company}</p>
                 <div className="job-meta">
+                  {job.providers?.includes('manual') && (
+                    <span className="chip chip-success">Manually added</span>
+                  )}
+                  {job.providers?.includes('jsearch') && <span>JSearch</span>}
                   <span>{job.location ?? 'Location unspecified'}</span>
                   <span>
                     {job.employmentType === 'UNKNOWN'
@@ -126,6 +150,12 @@ export default function DiscoveredJobs({
                     )}
                 </div>
                 <CompensationSummary job={job} />
+                {job.manualAddedAt && (
+                  <p className="muted small">
+                    Added {new Date(job.manualAddedAt).toLocaleString()}
+                    {!job.postedAt ? ' · Posting date unknown' : ''}
+                  </p>
+                )}
                 {job.postedAt && (
                   <p className="muted small">
                     Posted {new Date(job.postedAt).toLocaleString()}
