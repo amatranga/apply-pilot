@@ -1346,3 +1346,93 @@ p[role='status']:not(:empty) {
     justify-content: flex-start;
   }
 }
+
+/* Read-only application inspection and field mapping review */
+.form-inspection-input {
+  display: flex;
+  align-items: flex-end;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.form-inspection-input > label {
+  flex: 1 1 260px;
+  min-width: 0;
+}
+.form-inspection-status {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  margin-top: 16px;
+}
+.form-final-url {
+  overflow-wrap: anywhere;
+}
+.form-inspection-metrics {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin: 14px 0;
+}
+.form-inspection-metrics > div {
+  background: var(--canvas);
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  padding: 12px;
+}
+.form-inspection-metrics span {
+  display: block;
+  color: var(--muted);
+  font-size: 0.82rem;
+}
+.form-inspection-metrics strong {
+  font-size: 1.45rem;
+}
+.form-mapping-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.15fr);
+  align-items: start;
+  gap: 12px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--line);
+}
+.form-mapping-row > div {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.form-mapping-row .section-heading {
+  flex-wrap: wrap;
+  align-items: start;
+}
+.form-mapping-edit input,
+.form-mapping-edit textarea,
+.form-mapping-edit select {
+  width: 100%;
+}
+.mapping-value {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 180px;
+  overflow: auto;
+  margin-top: 0;
+}
+.form-options {
+  color: var(--muted);
+  font-size: 0.82rem;
+}
+.form-options summary {
+  cursor: pointer;
+}
+.form-options ul {
+  overflow: auto;
+  max-height: 150px;
+}
+.form-mapping-actions {
+  margin-top: 14px;
+}
+@media (max-width: 800px) {
+  .form-mapping-row {
+    grid-template-columns: 1fr;
+    gap: 4px;
+  }
+}

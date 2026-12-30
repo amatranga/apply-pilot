@@ -118,6 +118,12 @@ export default function CandidateProfileEditor({ token }: { token: string }) {
       });
       const {
         name,
+        firstName,
+        lastName,
+        email,
+        phone,
+        linkedinUrl,
+        githubUrl,
         headline,
         location,
         yearsOfExperience,
@@ -127,6 +133,12 @@ export default function CandidateProfileEditor({ token }: { token: string }) {
       await api.write<ProfileResponse>(keys.profile, {
         profile: {
           name,
+          firstName,
+          lastName,
+          email,
+          phone,
+          linkedinUrl,
+          githubUrl,
           headline,
           location,
           yearsOfExperience,
@@ -225,6 +237,28 @@ export default function CandidateProfileEditor({ token }: { token: string }) {
               }
             />
           </label>
+
+          <h3>Application contact details</h3>
+          <p className="muted small">
+            Optional. Used only to suggest application field mappings. Enter
+            your given and family names explicitly.
+          </p>
+          {(
+            [
+              ['First name', 'firstName'],
+              ['Last name', 'lastName'],
+              ['Email address', 'email'],
+              ['Phone number', 'phone'],
+              ['LinkedIn URL', 'linkedinUrl'],
+              ['GitHub URL', 'githubUrl'],
+            ] as const
+          ).map(([label, field]) => (
+            <div key={field}>
+              {textField(label, profile[field] ?? '', (value) =>
+                setProfile((p) => ({ ...p, [field]: value || null }))
+              )}
+            </div>
+          ))}
 
           <h3>Skills</h3>
           <ListField

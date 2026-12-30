@@ -11,7 +11,9 @@
     "./application-service": "./src/application-service.ts",
     "./application-worker": "./src/application-worker.ts",
     "./imports/*": "./src/imports/*.ts",
-    "./job-source-filter": "./src/job-source-filter.ts"
+    "./job-source-filter": "./src/job-source-filter.ts",
+    "./form-mapping": "./src/form-mapping.ts",
+    "./form-inspection-service": "./src/form-inspection-service.ts"
   },
   "scripts": {
     "test": "vitest run"
