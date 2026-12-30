@@ -37,6 +37,7 @@ type Question = QuestionInput & {
   category?: QuestionCategory;
   manualOnly?: boolean;
   suggestion?: CompensationSuggestion | null;
+  authorizationSuggestion?: 'Yes' | 'No' | null;
 };
 type Workspace = {
   questions: Question[];
@@ -48,9 +49,11 @@ type Api = ReturnType<typeof useApiCache>;
 export default function ApplicationAnswers({
   id,
   token,
+  applicationId,
 }: {
   id: string;
   token: string;
+  applicationId?: string;
 }) {
   const key = keys.answers(id);
   const questionInputId = useId();
@@ -110,6 +113,20 @@ export default function ApplicationAnswers({
       }
       await api.invalidate((k) => k === key || isApplications(k));
       await reload();
+      // When editing in the application workspace, update its readiness and
+      // already inspected fields immediately, without an AI or reinspection request.
+      if (applicationId) {
+        const results = await Promise.allSettled([
+          api.load(keys.application(applicationId)),
+          api.load(keys.formInspection(applicationId)),
+        ]);
+        if (results.some((r) => r.status === 'rejected')) {
+          setMessage(
+            'Answer saved. Refresh workspace or inspection to see current mappings.'
+          );
+          return;
+        }
+      }
       setMessage(
         result.cached
           ? 'Loaded existing answer. No AI request was needed.'
@@ -122,8 +139,9 @@ export default function ApplicationAnswers({
     <PersistentDetails stateKey={key}>
       <summary>Application answers</summary>
       <p>
-        Paste questions from the application. Prepare career-based answers with
-        AI or write answers yourself. Nothing is submitted.
+        Import questions from form inspection or paste them here. Prepare
+        career-based answers with AI or write answers yourself. Nothing is
+        submitted.
       </p>
       <button disabled={busy || !token} onClick={() => void perform(reload)}>
         {cached ? 'Refresh answers' : 'Load answers'}
@@ -211,6 +229,7 @@ export default function ApplicationAnswers({
           {cached.value.questions.map((q) => (
             <PersistentDetails
               key={q.id}
+              id={'application-answer-' + q.id}
               stateKey={`${key}:question:${q.id}`}
               initiallyOpen
             >
@@ -238,6 +257,15 @@ export default function ApplicationAnswers({
                   : ''}
               </p>
               {q.generationIssue && <p>{q.generationIssue}</p>}
+              {q.authorizationSuggestion && (
+                <div className="notice notice-warning">
+                  <strong>Suggested answer: {q.authorizationSuggestion}</strong>
+                  <p>
+                    Source: saved country-specific work authorization. Review
+                    and approve for this job.
+                  </p>
+                </div>
+              )}
               {q.suggestion && (
                 <div className="notice notice-warning">
                   <strong>
@@ -439,14 +467,24 @@ function AnswerEditor({
           setAcknowledge(false);
         }}
       />
+      {!approved && question.authorizationSuggestion && (
+        <button
+          type="button"
+          disabled={disabled}
+          onClick={() => {
+            setText(question.authorizationSuggestion!);
+            setAcknowledge(false);
+          }}
+        >
+          Use profile suggestion
+        </button>
+      )}
       {!approved && question.suggestion?.amount != null && (
         <button
           type="button"
           disabled={disabled}
           onClick={() => {
-            setText(
-              `$${question.suggestion!.amount!.toLocaleString('en-US')}/year (base salary)`
-            );
+            setText(String(question.suggestion!.amount!));
             setAcknowledge(false);
           }}
         >

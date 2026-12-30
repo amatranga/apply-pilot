@@ -51,6 +51,7 @@ export type AnswerSnapshot = {
   facts: AnswerFact[];
   compensation?: CompensationSuggestion;
   compensationEvidenceHash?: string;
+  authorizationSuggestion?: 'Yes' | 'No' | null;
 };
 export const answerInputHash = (
   snapshot: AnswerSnapshot,

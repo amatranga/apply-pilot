@@ -1409,6 +1409,19 @@ p[role='status']:not(:empty) {
 .form-mapping-edit select {
   width: 100%;
 }
+.approved-mapping-answer {
+  color: var(--success);
+  background: var(--success-bg);
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  padding: 9px 11px;
+  font-size: 0.85rem;
+  overflow-wrap: anywhere;
+}
+.approved-mapping-answer p {
+  color: var(--muted);
+  margin: 4px 0 0;
+}
 .mapping-value {
   white-space: pre-wrap;
   overflow-wrap: anywhere;

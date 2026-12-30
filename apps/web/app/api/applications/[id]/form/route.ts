@@ -8,6 +8,7 @@ import {
   beginFormInspection,
   failFormInspection,
   formWorkspace,
+  importFormQuestions,
   saveFormOverrides,
 } from '@applypilot/discovery/form-inspection-service';
 
@@ -62,6 +63,15 @@ export async function POST(request: Request, context: Context) {
         runId,
         'Inspection interrupted; retry when the worker is available.'
       );
+    } else if (action.action === 'import-questions') {
+      const imported = await importFormQuestions(
+        id,
+        action.runId,
+        action.revision,
+        action.fieldIds,
+        action.narrative
+      );
+      return NextResponse.json({ ...(await formWorkspace(id)), imported });
     } else {
       await saveFormOverrides(
         id,

@@ -4,12 +4,19 @@ import { useEffect } from 'react';
 import { useUiState, useSession } from '../../contexts/AppProviders';
 import { useApiCache, useCached } from '../../hooks/useApiCache';
 import { keys } from '../../lib/cache-keys';
-import type { FormWorkspace } from '@applypilot/discovery/form-inspection-service';
 import type {
-  FieldMapping,
-  FieldOverride,
-  FormField,
-  Overrides,
+  FormWorkspace,
+  QuestionLink,
+} from '@applypilot/discovery/form-inspection-service';
+import {
+  questionLabel,
+  isApprovedAnswerAwaitingControl,
+  preparationMappingStatus,
+  summarizeMappingPreparation,
+  type FieldMapping,
+  type FieldOverride,
+  type FormField,
+  type Overrides,
 } from '@applypilot/discovery/form-mapping';
 import { ConfirmButton } from '../ConfirmationDialog';
 import {
@@ -45,17 +52,27 @@ function MappingRow({
   override,
   change,
   disabled,
+  link,
+  importQuestion,
+  reviewQuestion,
 }: {
   field: FormField;
   mapping?: FieldMapping;
   override?: FieldOverride;
   change: (next?: FieldOverride) => void;
   disabled: boolean;
+  link?: QuestionLink;
+  importQuestion: (narrative?: boolean) => void;
+  reviewQuestion: (questionId: string) => void;
 }) {
   const manualOnly =
     field.manualOnly ||
     isManualOnlyQuestion(field.label) ||
     mapping?.status === 'MANUAL_ONLY';
+  const approvedUnverified = isApprovedAnswerAwaitingControl(mapping);
+  const displayStatus = mapping ? preparationMappingStatus(mapping) : undefined;
+  const approvedAnswer =
+    displayStatus === 'MAPPED' && mapping?.source === 'ANSWER';
   const compensation =
     classifyApplicationQuestion(field.label) === 'COMPENSATION';
   const manual = !manualOnly && !compensation && override?.mode === 'manual';
@@ -78,15 +95,15 @@ function MappingRow({
       <div>
         <div className="section-heading">
           <strong>
-            {field.label}
+            {questionLabel(field.label)}
             {field.required ? ' *' : ''}
           </strong>
           {manualOnly ? (
             <span className="chip">Manual only</span>
           ) : (
-            mapping && (
-              <span className={'chip ' + statusClass(mapping.status)}>
-                {stateLabel(mapping.status)}
+            displayStatus && (
+              <span className={'chip ' + statusClass(displayStatus)}>
+                {stateLabel(displayStatus)}
               </span>
             )
           )}
@@ -131,7 +148,31 @@ function MappingRow({
         ) : (
           mapping && (
             <>
-              {mapping.values.length > 0 && (
+              {mapping.answerSuggestion && (
+                <div
+                  className={
+                    approvedUnverified
+                      ? 'approved-mapping-answer'
+                      : 'notice notice-warning'
+                  }
+                >
+                  <strong>
+                    {mapping.answerSuggestion.source === 'ANSWER'
+                      ? 'Approved answer'
+                      : 'Suggested answer'}
+                    : {mapping.answerSuggestion.text}
+                  </strong>
+                  <p>
+                    Source: {stateLabel(mapping.answerSuggestion.source)}.{' '}
+                    {approvedUnverified
+                      ? 'Control unverified — verify before filling.'
+                      : mapping.values.length
+                        ? 'Review before filling.'
+                        : 'Not a verified field mapping.'}
+                  </p>
+                </div>
+              )}
+              {mapping.values.length > 0 && !mapping.answerSuggestion && (
                 <p className="mapping-value">
                   {displayValues(field, mapping.values)}
                 </p>
@@ -155,9 +196,42 @@ function MappingRow({
         )}
       </div>
       <div className="form-mapping-edit">
+        {!manualOnly && link && (
+          <div className="actions">
+            {link.ambiguous ? (
+              <p className="notice notice-warning">
+                Multiple recorded questions match. Review duplicates in
+                Application answers.
+              </p>
+            ) : link.questionId ? (
+              <button
+                disabled={disabled}
+                onClick={() => reviewQuestion(link.questionId!)}
+              >
+                {approvedAnswer ? 'View approved answer' : 'Review answer'}
+              </button>
+            ) : (
+              <>
+                <button disabled={disabled} onClick={() => importQuestion()}>
+                  Import question
+                </button>
+                {link.canUseAI && (
+                  <button
+                    disabled={disabled}
+                    onClick={() => importQuestion(true)}
+                  >
+                    Import as career narrative
+                  </button>
+                )}
+              </>
+            )}
+          </div>
+        )}
         {manualOnly ? null : compensation ? (
           <p className="small muted">
-            Review and approve in Application answers.
+            {approvedAnswer
+              ? 'Approved in Application answers.'
+              : 'Review and approve in Application answers.'}
           </p>
         ) : (
           <>
@@ -258,11 +332,13 @@ export default function ApplicationFormInspection({
   id,
   token,
   jobUrl,
+  jobPostingId,
   editable,
 }: {
   id: string;
   token: string;
   jobUrl: string | null;
+  jobPostingId: string;
   editable: boolean;
 }) {
   const key = keys.formInspection(id);
@@ -280,6 +356,19 @@ export default function ApplicationFormInspection({
   const pending =
     inspection?.status === 'QUEUED' || inspection?.status === 'RUNNING';
   const result = inspection?.result;
+  const links = data?.questionLinks ?? [];
+  const available = links.filter(
+    (l) => !l.questionId && !l.ambiguous && overridesNotSkipped(l.fieldId)
+  );
+  function overridesNotSkipped(fieldId: string) {
+    return (
+      data?.overrides[fieldId]?.mode !== 'skip' ||
+      result?.fields.find((f) => f.id === fieldId)?.required === true
+    );
+  }
+  const requiredImports = available.filter(
+    (l) => result?.fields.find((f) => f.id === l.fieldId)?.required
+  );
   const stale =
     !!cached?.stale ||
     !!inspection?.stale ||
@@ -293,18 +382,9 @@ export default function ApplicationFormInspection({
   const canEdit = editable && (data?.canEdit ?? true) && !!token;
   const disableMappings =
     !canEdit || busy || !!pending || !result || !!stale || draftConflict;
-  const counts = (data?.mappings ?? []).reduce(
-    (acc, m) => ({
-      mapped: acc.mapped + (m.status === 'MAPPED' ? 1 : 0),
-      attention:
-        acc.attention +
-        (['REVIEW', 'MISSING'].includes(m.status) ||
-        (m.status === 'MANUAL_ONLY' &&
-          result?.fields.find((f) => f.id === m.fieldId)?.required)
-          ? 1
-          : 0),
-    }),
-    { mapped: 0, attention: 0 }
+  const counts = summarizeMappingPreparation(
+    result?.fields ?? [],
+    data?.mappings ?? []
   );
 
   async function load() {
@@ -312,7 +392,9 @@ export default function ApplicationFormInspection({
     setBusy(true);
     setError('');
     try {
-      await api.load<FormWorkspace>(key);
+      const next = await api.load<FormWorkspace>(key);
+      if (!['QUEUED', 'RUNNING'].includes(next.inspection?.status ?? ''))
+        setMessage('Inspection refreshed.');
     } catch (e) {
       setError(String(e));
     } finally {
@@ -325,13 +407,40 @@ export default function ApplicationFormInspection({
     setError('');
     setMessage('');
     try {
-      const value = await api.request<FormWorkspace>(key, {
+      const value = await api.request<
+        FormWorkspace & { imported?: { created: number; reused: number } }
+      >(key, {
         method: 'POST',
         body: JSON.stringify(body),
       });
       await api.write(key, value);
       if (clearDraft) setDraft(null);
-      setMessage(success);
+      if (value.imported) {
+        setMessage(
+          `${value.imported.created} question(s) imported; ${value.imported.reused} already recorded. No AI request was made.`
+        );
+        await api.invalidate(
+          (k) =>
+            k === keys.answers(jobPostingId) ||
+            k === keys.application(id) ||
+            k === keys.applications
+        );
+        // These are local DB reads, triggered only by the explicit mutation.
+        const refreshed = await Promise.allSettled([
+          api.load(keys.answers(jobPostingId)),
+          api.load(keys.application(id)),
+        ]);
+        ui.write('details:' + keys.answers(jobPostingId), false, true);
+        if (refreshed.some((r) => r.status === 'rejected'))
+          setError(
+            'Questions saved. Refresh Application answers or workspace to see current data.'
+          );
+      } else if (
+        (body as { action?: string }).action === 'inspect' &&
+        value.inspection?.status === 'COMPLETED'
+      ) {
+        setMessage('Inspection completed.');
+      } else setMessage(success);
     } catch (e) {
       setError(String(e));
       await api.invalidate((k) => k === key).catch(() => {});
@@ -346,11 +455,15 @@ export default function ApplicationFormInspection({
     const poll = async () => {
       try {
         const next = await api.load<FormWorkspace>(key);
-        if (
-          stopped ||
-          !['QUEUED', 'RUNNING'].includes(next.inspection?.status ?? '')
-        )
+        if (stopped) return;
+        if (!['QUEUED', 'RUNNING'].includes(next.inspection?.status ?? '')) {
+          setMessage(
+            next.inspection?.status === 'COMPLETED'
+              ? 'Inspection completed.'
+              : ''
+          );
           return;
+        }
       } catch (e) {
         if (!stopped) setError('Unable to refresh inspection: ' + String(e));
       }
@@ -362,6 +475,44 @@ export default function ApplicationFormInspection({
       clearTimeout(timer);
     };
   }, [key, token, pending, inspection?.runId]);
+  function importQuestions(fieldIds: string[], narrative = false) {
+    if (!inspection || !fieldIds.length || disableMappings) return;
+    return action(
+      {
+        action: 'import-questions',
+        runId: inspection.runId,
+        revision: inspection.revision,
+        fieldIds,
+        narrative,
+      },
+      ''
+    );
+  }
+  async function reviewQuestion(questionId: string) {
+    if (ui.read(key + ':busy', false)) return;
+    setBusy(true);
+    setError('');
+    try {
+      await api.load(keys.answers(jobPostingId));
+      ui.write('details:' + keys.answers(jobPostingId), false, true);
+      ui.write(
+        'details:' + keys.answers(jobPostingId) + ':question:' + questionId,
+        true,
+        true
+      );
+      setTimeout(
+        () =>
+          document
+            .getElementById('application-answer-' + questionId)
+            ?.scrollIntoView({ block: 'center', behavior: 'smooth' }),
+        50
+      );
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      setBusy(false);
+    }
+  }
   function update(fieldId: string, next?: FieldOverride) {
     if (
       !inspection ||
@@ -439,7 +590,18 @@ export default function ApplicationFormInspection({
         </div>
       )}
       {error && <p role="alert">{error}</p>}
-      {message && <p role="status">{message}</p>}
+      {pending ? (
+        <p role="status">
+          {inspection?.status === 'QUEUED'
+            ? 'Inspection requested. Waiting for the worker.'
+            : 'Inspection running.'}
+        </p>
+      ) : (
+        message &&
+        message !== 'Inspection requested. Waiting for the worker.' && (
+          <p role="status">{message}</p>
+        )
+      )}
       {inspection && (
         <>
           <div className="form-inspection-status">
@@ -496,6 +658,13 @@ export default function ApplicationFormInspection({
                   <strong>{counts.attention}</strong>
                 </div>
               </div>
+              {counts.approvedUnverified > 0 && (
+                <p className="small muted">
+                  {counts.approvedUnverified} of the mapped fields have approved
+                  answers but unverified controls. Verify the controls before
+                  filling; no further answer review is needed.
+                </p>
+              )}
               {result.partial && (
                 <p className="notice notice-warning">
                   Partial inspection. Verify the original form before relying on
@@ -536,6 +705,41 @@ export default function ApplicationFormInspection({
                       the last saved mapping.
                     </p>
                   )}
+                  {!!available.length && (
+                    <div className="notice">
+                      <strong>
+                        {available.length} importable application question(s)
+                      </strong>
+                      <p>
+                        Import questions to prepare and approve answers.
+                        Existing records are reused; no AI request is made.
+                      </p>
+                      <div className="actions">
+                        {!!requiredImports.length && (
+                          <button
+                            disabled={disableMappings}
+                            onClick={() =>
+                              void importQuestions(
+                                requiredImports.map((l) => l.fieldId)
+                              )
+                            }
+                          >
+                            Import required questions ({requiredImports.length})
+                          </button>
+                        )}
+                        <button
+                          disabled={disableMappings}
+                          onClick={() =>
+                            void importQuestions(
+                              available.map((l) => l.fieldId)
+                            )
+                          }
+                        >
+                          Import all questions ({available.length})
+                        </button>
+                      </div>
+                    </div>
+                  )}
                   {result.fields.map((field) => (
                     <MappingRow
                       key={field.id}
@@ -546,6 +750,11 @@ export default function ApplicationFormInspection({
                       override={overrides[field.id]}
                       change={(next) => update(field.id, next)}
                       disabled={disableMappings}
+                      link={links.find((l) => l.fieldId === field.id)}
+                      importQuestion={(narrative) =>
+                        void importQuestions([field.id], narrative)
+                      }
+                      reviewQuestion={(q) => void reviewQuestion(q)}
                     />
                   ))}
                   <div className="actions form-mapping-actions">

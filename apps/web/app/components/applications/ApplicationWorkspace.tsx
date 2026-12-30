@@ -15,6 +15,8 @@ import JobRequirements from '../discover/JobRequirements';
 import SkillGaps from '../discover/SkillGaps';
 import ResumeTailoring from '../discover/ResumeTailoring';
 import ApplicationAnswers from '../discover/ApplicationAnswers';
+import type { FormWorkspace } from '@applypilot/discovery/form-inspection-service';
+import { formReadiness } from '@applypilot/discovery/form-mapping';
 import type { ApplicationDetail } from '@applypilot/discovery/application-service';
 import type {
   ApplicationAction,
@@ -52,6 +54,7 @@ export default function ApplicationWorkspace({ id }: { id: string }) {
   const { ui } = useSession();
   const key = keys.application(id);
   const cached = useCached<ApplicationDetail>(key);
+  const formCache = useCached<FormWorkspace>(keys.formInspection(id));
   const data = cached?.value;
   const app = data?.application;
   const active = app?.activeRunId;
@@ -75,7 +78,7 @@ export default function ApplicationWorkspace({ id }: { id: string }) {
     (draft.notes !== app.notes ||
       draft.priority !== app.priority ||
       draft.templateId !== app.templateId);
-  async function refresh() {
+  async function refresh(refreshForm = false) {
     // Strict Mode and quick navigation can rerun the initial effect before React
     // rerenders. The session store is synchronous and shared across remounts.
     if (ui.read(key + ':busy', false)) return;
@@ -83,6 +86,8 @@ export default function ApplicationWorkspace({ id }: { id: string }) {
     setError('');
     try {
       await api.load<ApplicationDetail>(key);
+      if (refreshForm || formCache)
+        await api.load<FormWorkspace>(keys.formInspection(id));
     } catch (e) {
       setError(String(e));
     } finally {
@@ -238,6 +243,17 @@ export default function ApplicationWorkspace({ id }: { id: string }) {
     !!review.inputHash &&
     !review.blockers.length &&
     ackHash === review.inputHash;
+  const form = formCache?.value;
+  const currentForm =
+    form?.inspection?.status === 'COMPLETED' &&
+    !form.inspection.stale &&
+    !formCache?.stale &&
+    !!form.inspection.inspectedAt &&
+    Date.now() - Date.parse(form.inspection.inspectedAt) <= 24 * 60 * 60 * 1000;
+  const external =
+    currentForm && form.inspection?.result
+      ? formReadiness(form.inspection.result, form.mappings)
+      : null;
   const checks = [
     { name: 'Job eligibility', done: review.evaluation.eligible },
     { name: 'Current job requirements', done: review.requirementsCurrent },
@@ -247,8 +263,12 @@ export default function ApplicationWorkspace({ id }: { id: string }) {
     },
     { name: 'Current tailored resume approved', done: review.resumeApproved },
     {
-      name: 'Recorded answers approved',
-      done: review.questionStates.every((q) => q.approved),
+      name: review.questionStates.length
+        ? 'Recorded answers approved'
+        : 'No recorded answers (not assessed)',
+      done:
+        review.questionStates.length > 0 &&
+        review.questionStates.every((q) => q.approved),
     },
     {
       name: 'Application package approved',
@@ -280,7 +300,10 @@ export default function ApplicationWorkspace({ id }: { id: string }) {
               {review.match.evidenceCoverage ?? 0}% assessed
             </span>
             <span className="chip">{label(app.status)}</span>
-            <button disabled={busy || !token} onClick={() => void refresh()}>
+            <button
+              disabled={busy || !token}
+              onClick={() => void refresh(true)}
+            >
               {busy ? 'Working…' : 'Refresh workspace'}
             </button>
           </div>
@@ -377,6 +400,7 @@ export default function ApplicationWorkspace({ id }: { id: string }) {
           </section>
           <section className="panel">
             <h2>Readiness</h2>
+            <h3>Preparation package</h3>
             <p>
               {count} of {checks.length} checks complete
             </p>
@@ -401,6 +425,37 @@ export default function ApplicationWorkspace({ id }: { id: string }) {
                 </li>
               ))}
             </ul>
+            <h3>External application form</h3>
+            {external ? (
+              <>
+                <p
+                  className={
+                    external.unresolved || external.partial
+                      ? 'notice notice-warning'
+                      : 'notice'
+                  }
+                >
+                  {external.unresolved - external.approvedUnverified} of{' '}
+                  {external.required} detected required fields need attention.
+                  {external.partial
+                    ? ' Inspection is partial; verify the employer form manually.'
+                    : ' No fields have been filled.'}
+                </p>
+                {external.approvedUnverified > 0 && (
+                  <p className="small muted">
+                    {external.approvedUnverified} required field(s) have
+                    approved answers; verify their controls before filling.
+                  </p>
+                )}
+                <p className="small muted">
+                  External form readiness is separate from package approval.
+                </p>
+              </>
+            ) : (
+              <p className="notice">
+                External form not assessed — load or refresh inspection.
+              </p>
+            )}
             {review.warnings.map((w) => (
               <p key={w} className="notice">
                 {w}
@@ -619,7 +674,11 @@ export default function ApplicationWorkspace({ id }: { id: string }) {
                     workspace.
                   </p>
                 )}
-                <ApplicationAnswers id={job.id} token={token} />
+                <ApplicationAnswers
+                  id={job.id}
+                  token={token}
+                  applicationId={id}
+                />
               </>
             ) : (
               <p className="muted">
@@ -632,6 +691,7 @@ export default function ApplicationWorkspace({ id }: { id: string }) {
             id={id}
             token={token}
             jobUrl={job.canonicalApplyUrl}
+            jobPostingId={job.id}
             editable={canEdit && !busy && !dirty && !cached?.stale}
           />
           <section className="panel">

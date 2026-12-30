@@ -135,6 +135,76 @@ test('application workspace preserves drafts, prepares with consent, reviews and
   let formSaveCalls = 0;
   let inspectionState: 'QUEUED' | 'COMPLETED' | null = null;
   const fieldId = 'a'.repeat(64);
+  const authId = 'b'.repeat(64),
+    visaId = 'c'.repeat(64),
+    demoId = 'd'.repeat(64);
+  const authQuestion =
+    'Are you currently eligible to work in the United States?';
+  const visaQuestion =
+    'Do you now, or in the future, require visa sponsorship to continue working in the United States?';
+  const questionFields = [
+    {
+      id: authId,
+      label: authQuestion,
+      required: true,
+      optionsUnknown: false,
+      options: [
+        { label: 'Yes', value: 'y' },
+        { label: 'No', value: 'n' },
+      ],
+    },
+    {
+      id: visaId,
+      label: visaQuestion,
+      required: true,
+      optionsUnknown: true,
+      options: [],
+    },
+    {
+      id: demoId,
+      label: 'Gender identity',
+      required: false,
+      optionsUnknown: true,
+      options: [],
+      manualOnly: true,
+    },
+  ].map((f, i) => ({
+    ...f,
+    kind: 'SELECT',
+    optionsTruncated: false,
+    existing: false,
+    selected: [],
+    maxLength: null,
+    locator: {
+      frame: job.canonicalApplyUrl,
+      ordinal: i + 1,
+      name: '',
+      elementId: '',
+      autocomplete: '',
+    },
+  }));
+  const records: {
+    id: string;
+    question: string;
+    draft: {
+      id: string;
+      revision: number;
+      answerText: string;
+      approvedAt: string | null;
+      snapshot: { facts: unknown[] };
+      model: null;
+      proposal: null;
+      updatedAt: string;
+    } | null;
+    current: boolean;
+    historyCount: number;
+    mode: string;
+    maxCharacters: null;
+    generationIssue: null;
+    authorizationSuggestion: string;
+  }[] = [];
+  let importCalls = 0;
+  let answerAI = 0;
   let formRevision = 0;
   let formOverrides: Record<string, { mode: string; values: string[] }> = {};
   const formDetail = () => ({
@@ -153,7 +223,7 @@ test('application workspace preserves drafts, prepares with consent, reviews and
           result:
             inspectionState === 'COMPLETED'
               ? {
-                  version: '1',
+                  version: '3',
                   provider: 'GENERIC',
                   finalUrl: job.canonicalApplyUrl,
                   partial: false,
@@ -178,12 +248,22 @@ test('application workspace preserves drafts, prepares with consent, reviews and
                         autocomplete: 'tel',
                       },
                     },
+                    ...questionFields,
                   ],
                 }
               : null,
         }
       : null,
     overrides: formOverrides,
+    questionLinks:
+      inspectionState === 'COMPLETED'
+        ? questionFields.slice(0, 2).map((f) => ({
+            fieldId: f.id,
+            questionId: records.find((q) => q.question === f.label)?.id ?? null,
+            ambiguous: false,
+            canUseAI: false,
+          }))
+        : [],
     mappings:
       inspectionState === 'COMPLETED'
         ? [
@@ -202,6 +282,37 @@ test('application workspace preserves drafts, prepares with consent, reviews and
                   values: [],
                   message: 'No unambiguous saved profile value.',
                 },
+            ...questionFields.map((f) => {
+              const approved = records.find((q) => q.question === f.label)
+                ?.draft?.approvedAt;
+              return f.id === demoId
+                ? {
+                    fieldId: f.id,
+                    status: 'MANUAL_ONLY',
+                    values: [],
+                    source: null,
+                    message: 'Manual only',
+                  }
+                : {
+                    fieldId: f.id,
+                    status: approved && !f.optionsUnknown ? 'MAPPED' : 'REVIEW',
+                    values: approved && !f.optionsUnknown ? ['y'] : [],
+                    source: approved ? 'ANSWER' : 'PROFILE',
+                    message: f.optionsUnknown
+                      ? 'Available choices are unknown'
+                      : 'Review answer',
+                    answerSuggestion:
+                      approved && !f.optionsUnknown
+                        ? undefined
+                        : {
+                            text: f.id === authId ? 'Yes' : 'No',
+                            source: approved ? 'ANSWER' : 'PROFILE',
+                            ...(approved
+                              ? { referenceId: 'draft-' + f.id }
+                              : {}),
+                          },
+                  };
+            }),
           ]
         : [],
   });
@@ -318,6 +429,44 @@ test('application workspace preserves drafts, prepares with consent, reviews and
             : [],
         },
       });
+    if (path === '/api/jobs/job1/answers') {
+      if (method === 'POST') {
+        const a = route.request().postDataJSON();
+        if (a.action === 'generate') answerAI++;
+        expect(a.action).toBe('manual');
+        const q = records.find((q) => q.id === a.questionId)!;
+        q.draft = {
+          id: 'draft-' + q.id,
+          revision: 0,
+          answerText: '',
+          approvedAt: null,
+          snapshot: { facts: [] },
+          model: null,
+          proposal: null,
+          updatedAt: time,
+        };
+        q.current = true;
+        q.historyCount = 1;
+        return route.fulfill({ json: { draft: q.draft } });
+      }
+      if (method === 'PATCH') {
+        const a = route.request().postDataJSON();
+        const q = records.find((q) => q.draft?.id === a.draftId)!;
+        if (!q.draft) throw new Error('No answer draft');
+        expect(['approve', 'reopen']).toContain(a.action);
+        q.draft = {
+          ...q.draft,
+          revision: q.draft.revision + 1,
+          answerText:
+            a.action === 'approve' ? a.answerText : q.draft.answerText,
+          approvedAt: a.action === 'approve' ? time : null,
+        };
+        return route.fulfill({ json: { draft: q.draft } });
+      }
+      return route.fulfill({
+        json: { questions: records, ready: true, issue: null },
+      });
+    }
     if (path === '/api/applications/app1/form') {
       if (method === 'GET') {
         formReads++;
@@ -332,6 +481,29 @@ test('application workspace preserves drafts, prepares with consent, reviews and
           expect(payload.url).toBe(job.canonicalApplyUrl);
           formInspectCalls++;
           inspectionState = 'QUEUED';
+        } else if (payload.action === 'import-questions') {
+          expect(payload.runId).toBe('form-run');
+          expect(payload.revision).toBe(formRevision);
+          expect(payload.fieldIds).toEqual([authId, visaId]);
+          importCalls++;
+          for (const f of questionFields.filter((f) =>
+            payload.fieldIds.includes(f.id)
+          ))
+            if (!records.some((q) => q.question === f.label))
+              records.push({
+                id: f.id,
+                question: f.label,
+                mode: 'MANUAL',
+                maxCharacters: null,
+                generationIssue: null,
+                draft: null,
+                current: false,
+                historyCount: 0,
+                authorizationSuggestion: f.id === authId ? 'Yes' : 'No',
+              });
+          return route.fulfill({
+            json: { ...formDetail(), imported: { created: 2, reused: 0 } },
+          });
         } else if (payload.action === 'save') {
           expect(payload.runId).toBe('form-run');
           expect(payload.revision).toBe(formRevision);
@@ -506,6 +678,100 @@ test('application workspace preserves drafts, prepares with consent, reviews and
     form.getByText('User-saved mapping.', { exact: false })
   ).toBeVisible();
   expect(formInspectCalls).toBe(1);
+  await expect(
+    page.getByText('2 of 3 detected required fields need attention.', {
+      exact: false,
+    })
+  ).toBeVisible();
+  await expect(
+    form.getByText('Inspection requested. Waiting for the worker.', {
+      exact: true,
+    })
+  ).toHaveCount(0);
+  await expect(
+    form.getByText('Suggested answer: No', { exact: true })
+  ).toBeVisible();
+  await expect(
+    form.getByRole('button', { name: 'Import question', exact: true })
+  ).toHaveCount(2);
+  await form.getByRole('button', { name: 'Import all questions (2)' }).click();
+  await expect(
+    form.getByText(
+      '2 question(s) imported; 0 already recorded. No AI request was made.'
+    )
+  ).toBeVisible();
+  await expect(
+    form.getByRole('button', { name: 'Import all questions (2)' })
+  ).toHaveCount(0);
+  expect(importCalls).toBe(1);
+  await form
+    .locator('article')
+    .filter({ hasText: authQuestion })
+    .getByRole('button', { name: 'Review answer' })
+    .click();
+  const auth = page.locator('#application-answer-' + authId);
+  await expect(auth.getByText(authQuestion + ' — Not prepared')).toBeVisible();
+  await auth.getByRole('button', { name: 'Start manual draft' }).click();
+  await auth.getByRole('button', { name: 'Use profile suggestion' }).click();
+  await expect(auth.getByLabel('Answer text')).toHaveValue('Yes');
+  await auth.getByLabel('I reviewed the evidence', { exact: false }).check();
+  await auth.getByRole('button', { name: 'Approve answer' }).click();
+  await expect(
+    form
+      .locator('article')
+      .filter({ hasText: authQuestion })
+      .getByText('Mapped', { exact: true })
+  ).toBeVisible();
+  await expect(
+    page.getByText('1 of 3 detected required fields need attention.', {
+      exact: false,
+    })
+  ).toBeVisible();
+  const visaRow = form.locator('article').filter({ hasText: visaQuestion });
+  const mappedCount = form
+    .locator('.form-inspection-metrics > div')
+    .filter({ hasText: 'Mapped (saved)' })
+    .locator('strong');
+  const attentionCount = form
+    .locator('.form-inspection-metrics > div')
+    .filter({ hasText: 'Needs attention' })
+    .locator('strong');
+  await expect(mappedCount).toHaveText('2');
+  await expect(attentionCount).toHaveText('1');
+  await visaRow.getByRole('button', { name: 'Review answer' }).click();
+  const visa = page.locator('#application-answer-' + visaId);
+  await visa.getByRole('button', { name: 'Start manual draft' }).click();
+  await visa.getByRole('button', { name: 'Use profile suggestion' }).click();
+  await expect(visa.getByLabel('Answer text')).toHaveValue('No');
+  await visa.getByLabel('I reviewed the evidence', { exact: false }).check();
+  await visa.getByRole('button', { name: 'Approve answer' }).click();
+  await expect(visaRow.getByText('Mapped', { exact: true })).toBeVisible();
+  await expect(
+    visaRow.getByText('Approved answer: No', { exact: true })
+  ).toBeVisible();
+  await expect(
+    visaRow.getByText('Control unverified — verify before filling.', {
+      exact: false,
+    })
+  ).toBeVisible();
+  await expect(mappedCount).toHaveText('3');
+  await expect(attentionCount).toHaveText('0');
+  await expect(
+    page.getByText('0 of 3 detected required fields need attention.', {
+      exact: false,
+    })
+  ).toBeVisible();
+  await expect(
+    page.getByText(
+      '1 required field(s) have approved answers; verify their controls before filling.',
+      { exact: true }
+    )
+  ).toBeVisible();
+  await visa.getByRole('button', { name: 'Reopen answer' }).click();
+  await expect(visaRow.getByText('Review', { exact: true })).toBeVisible();
+  await expect(mappedCount).toHaveText('2');
+  await expect(attentionCount).toHaveText('1');
+  expect(answerAI).toBe(0);
   const prepare = page.getByRole('button', {
     name: 'Prepare application materials',
     exact: true,

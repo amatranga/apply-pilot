@@ -14,6 +14,11 @@ import {
 } from '../src/compensation-suggestion';
 import {
   mapFields,
+  formReadiness,
+  summarizeMappingPreparation,
+  preparationMappingStatus,
+  isApprovedAnswerAwaitingControl,
+  authorizationSuggestion,
   validateOverrides,
   type FormField,
   type MappingSources,
@@ -308,5 +313,228 @@ describe('application field intelligence', () => {
         answers: [{ id: 'approved', question: f.label, text: '185000' }],
       })[0]
     ).toMatchObject({ status: 'MAPPED', source: 'ANSWER', values: ['185000'] });
+  });
+});
+
+describe('semantic answers independent of choice verification', () => {
+  const visa = field(
+    'Do you now, or in the future, require visa sponsorship to continue working in the United States?',
+    { options: [], optionsUnknown: true }
+  );
+  const auth = field(
+    'Are you currently eligible to work in the United States?',
+    { options: [], optionsUnknown: true }
+  );
+  it.each([
+    [false, false, false],
+    [true, false, true],
+    [false, true, true],
+    [true, true, true],
+    [true, null, true],
+    [null, true, true],
+    [false, null, null],
+    [null, false, null],
+    [null, null, null],
+  ] as const)(
+    'resolves now %s and future %s to %s',
+    (now, future, expected) => {
+      const facts = [
+        {
+          countryCode: 'US',
+          authorizedToWork: true,
+          requiresSponsorshipNow: now,
+          requiresSponsorshipInFuture: future,
+        },
+      ];
+      expect(authorizationSuggestion(visa.label, facts)).toBe(expected);
+      const mapping = mapFields([visa], {
+        ...sources,
+        profile: { ...sources.profile, workAuthorizations: facts },
+      })[0];
+      expect(mapping).toMatchObject({ status: 'REVIEW', values: [] });
+      expect(mapping.answerSuggestion?.text).toBe(
+        expected === null ? undefined : expected ? 'Yes' : 'No'
+      );
+    }
+  );
+  it('displays profile and approved answers but never invents dropdown values', () => {
+    expect(mapFields([auth], sources)[0]).toMatchObject({
+      status: 'REVIEW',
+      values: [],
+      answerSuggestion: { text: 'Yes', source: 'PROFILE' },
+    });
+    const approved = {
+      ...sources,
+      answers: [{ question: auth.label, text: 'Yes', id: 'approved1' }],
+    };
+    expect(mapFields([auth], approved)[0]).toMatchObject({
+      status: 'REVIEW',
+      values: [],
+      answerSuggestion: {
+        text: 'Yes',
+        source: 'ANSWER',
+        referenceId: 'approved1',
+      },
+    });
+    const known = {
+      ...auth,
+      optionsUnknown: false,
+      options: [
+        { label: 'Yes', value: 'verified-yes' },
+        { label: 'No', value: 'verified-no' },
+      ],
+    };
+    expect(mapFields([known], approved)[0]).toMatchObject({
+      status: 'MAPPED',
+      values: ['verified-yes'],
+    });
+    expect(
+      mapFields([{ ...known, existing: true }], approved)[0]
+    ).toMatchObject({ status: 'REVIEW', values: [] });
+    expect(
+      mapFields([{ ...known, optionsTruncated: true }], approved)[0]
+    ).toMatchObject({ status: 'REVIEW', values: [] });
+    expect(
+      mapFields(
+        [
+          field('Country *', {
+            phoneCountry: true,
+            optionsUnknown: true,
+            options: [],
+          }),
+        ],
+        sources
+      )[0]
+    ).toMatchObject({
+      status: 'REVIEW',
+      values: [],
+      answerSuggestion: { text: 'United States +1' },
+    });
+  });
+  it('distinguishes answer approval from external form readiness', () => {
+    const f = { ...auth, required: true };
+    const optional = { ...visa, id: 'b'.repeat(64), required: false };
+    const inspection = {
+      version: '3',
+      provider: 'GREENHOUSE' as const,
+      finalUrl: f.locator.frame,
+      fields: [f, optional],
+      controls: [],
+      warnings: [],
+      partial: true,
+    };
+    expect(
+      formReadiness(inspection, mapFields(inspection.fields, sources))
+    ).toEqual({
+      required: 1,
+      unresolved: 1,
+      approvedUnverified: 0,
+      partial: true,
+    });
+  });
+  it('shows the compensation suggestion even for unknown choices', () => {
+    const f = field('What are your compensation expectations?', {
+      optionsUnknown: true,
+      options: [],
+    });
+    expect(
+      mapFields([f], {
+        ...sources,
+        compensation: suggestCompensation(salary(125000, 150000), 150000),
+      })[0]
+    ).toMatchObject({
+      status: 'REVIEW',
+      values: [],
+      suggestion: { amount: 150000 },
+    });
+  });
+});
+
+describe('preparation counters distinguish approved answers from control verification', () => {
+  it('moves five approved answers out of attention (22 detected, 14 mapped, 2 attention, 6 optional manual-only)', () => {
+    const labels = [
+      'Do you live in Chicago?',
+      'Are you open to hybrid work?',
+      'Are you eligible to work in the United States?',
+      'Do you now or in the future require sponsorship in the United States?',
+      'How did you hear about us?',
+    ];
+    const fields = [
+      ...Array.from({ length: 9 }, () => field('First name', { kind: 'TEXT' })),
+      ...labels.map((label) =>
+        field(label, { options: [], optionsUnknown: true })
+      ),
+      field('Primary Address', { kind: 'TEXT' }),
+      field('Cover letter', { kind: 'FILE', required: false }),
+      ...Array.from({ length: 6 }, () =>
+        field('Gender identity', { required: false })
+      ),
+    ].map((f, i) => ({ ...f, id: i.toString(16).padStart(64, '0') }));
+    const input = {
+      ...sources,
+      profile: { ...sources.profile, firstName: 'Example' },
+      answers: labels.map((question, i) => ({
+        question,
+        text: i === 4 ? 'Other' : 'Yes',
+        id: 'approved-' + i,
+      })),
+    };
+    const before = mapFields(fields, { ...input, answers: [] });
+    expect(summarizeMappingPreparation(fields, before)).toEqual({
+      mapped: 9,
+      attention: 7,
+      approvedUnverified: 0,
+    });
+    const after = mapFields(fields, input);
+    expect(summarizeMappingPreparation(fields, after)).toEqual({
+      mapped: 14,
+      attention: 2,
+      approvedUnverified: 5,
+    });
+    for (const mapping of after.slice(9, 14)) {
+      expect(preparationMappingStatus(mapping)).toBe('MAPPED');
+      expect(mapping).toMatchObject({ status: 'REVIEW', values: [] });
+    }
+    // Reopening or invalidating an approval removes it from the approved sources.
+    expect(
+      summarizeMappingPreparation(
+        fields,
+        mapFields(fields, { ...input, answers: input.answers.slice(1) })
+      )
+    ).toEqual({ mapped: 13, attention: 3, approvedUnverified: 4 });
+    const result = {
+      version: '3',
+      provider: 'GREENHOUSE' as const,
+      finalUrl: 'https://example.com',
+      fields,
+      controls: [],
+      warnings: [],
+      partial: true,
+    };
+    expect(formReadiness(result, after)).toEqual({
+      required: 15,
+      unresolved: 6,
+      approvedUnverified: 5,
+      partial: true,
+    });
+  });
+  it('does not count an unapproved suggestion, a required manual-only field, or a skipped required field as mapped', () => {
+    const fields = [
+      field('Are you currently eligible to work in the United States?', {
+        optionsUnknown: true,
+        options: [],
+      }),
+      field('Gender identity', { id: 'b'.repeat(64) }),
+      field('Primary address', { id: 'c'.repeat(64) }),
+    ];
+    const mappings = mapFields(fields, sources, {
+      [fields[2].id]: { mode: 'skip' },
+    });
+    expect(summarizeMappingPreparation(fields, mappings)).toEqual({
+      mapped: 0,
+      attention: 3,
+      approvedUnverified: 0,
+    });
+    expect(isApprovedAnswerAwaitingControl(mappings[0])).toBe(false);
   });
 });

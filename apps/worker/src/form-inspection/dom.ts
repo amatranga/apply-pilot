@@ -118,6 +118,48 @@ export function readFormDom() {
     }
     return false;
   };
+  const uploadLabel = (e: Element, purpose: string) => {
+    // Only an explicit, visible purpose label in a group containing exactly one
+    // file control can supply the required marker. Never use a page-wide star.
+    let parent = e.parentElement;
+    for (
+      let depth = 0;
+      parent && depth < 5 && !['FORM', 'BODY', 'HTML'].includes(parent.tagName);
+      depth++, parent = parent.parentElement
+    ) {
+      if (parent.querySelectorAll('input[type=file]').length !== 1) break;
+      if (
+        parent.querySelectorAll(
+          'input:not([type=file]):not([type=hidden]),select,[role=combobox]'
+        ).length
+      )
+        break;
+      const labels = Array.from(
+        parent.querySelectorAll('label,legend,p,span,h2,h3,h4,div')
+      )
+        .filter(visible)
+        .filter((node) => {
+          const text = clean(node.textContent);
+          return /^(?:resume|résumé|cv|resume\s*[/]\s*cv|resume or cv)$/i.test(
+            purpose
+          )
+            ? /^(?:resume|résumé|cv|resume\s*[/]\s*cv|resume or cv)\s*(?:\*|\(required\))?$/i.test(
+                text
+              )
+            : /^cover letter$/i.test(purpose) &&
+                /^cover letter\s*(?:\*|\(required\))?$/i.test(text);
+        });
+      if (labels.length)
+        return {
+          required: labels.some(
+            (node) =>
+              /(?:\*|\(required\))\s*$/i.test(clean(node.textContent)) ||
+              node.getAttribute('aria-required') === 'true'
+          ),
+        };
+    }
+    return null;
+  };
   const input = Array.from(
     document.querySelectorAll(
       'input,textarea,select,[role="combobox"],[aria-haspopup="listbox"],[role="listbox"],[role="checkbox"],[role="radio"],[contenteditable="true"]'
@@ -378,9 +420,13 @@ export function readFormDom() {
     // Only presence, never the actual existing value of a free-text input.
     fields.push({
       accessibleLabel,
-      label: clean(text) || 'Unlabelled field',
+      label: clean(text).replace(/\s*\*+\s*$/, '') || 'Unlabelled field',
       kind,
-      required: group.some(required),
+      required:
+        group.some(required) ||
+        /\*\s*$/.test(text) ||
+        (type === 'file' &&
+          !!uploadLabel(e, text.replace(/\s*\*+\s*$/, ''))?.required),
       options,
       selected,
       existing,
