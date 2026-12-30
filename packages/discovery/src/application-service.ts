@@ -1,3 +1,4 @@
+import { isManualOnlyQuestion } from './application-question-policy';
 import { randomUUID } from 'node:crypto';
 import {
   prisma,
@@ -283,6 +284,13 @@ async function inspectReview(
   const answers = [];
   const questionStates = [];
   for (const question of questions) {
+    if (isManualOnlyQuestion(question.question)) {
+      warnings.push(
+        'Manual-only question omitted; complete on employer site: ' +
+          question.question
+      );
+      continue;
+    }
     const ctx = answerContext.ok ? answerContext.input(question) : null;
     const draft = ctx
       ? await db.applicationAnswer.findUnique({

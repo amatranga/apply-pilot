@@ -113,12 +113,11 @@ describe('form mapping', () => {
     for (const label of [
       'Work authorization',
       'Desired salary',
-      'Gender',
-      'I agree to the terms',
-      'Date of birth',
       'Will you need sponsorship?',
     ])
       expect(map(field(label)).status).toBe('REVIEW');
+    for (const label of ['Gender', 'I agree to the terms', 'Date of birth'])
+      expect(map(field(label)).status).toBe('MANUAL_ONLY');
     expect(map(field('Desired salary')).message).toContain('not an answer');
     expect(
       map(field('Existing email', 'EMAIL', { existing: true })).status

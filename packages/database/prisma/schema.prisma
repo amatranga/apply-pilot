@@ -102,6 +102,9 @@ model CandidateProfile {
   lastName          String?
   email             String?
   phone             String?
+  phoneCountryCode String?
+  residenceCountryCode String?
+  workAuthorizations Json @default("[]")
   linkedinUrl       String?
   githubUrl         String?
   location          String?

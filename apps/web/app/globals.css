@@ -1436,3 +1436,76 @@ p[role='status']:not(:empty) {
     gap: 4px;
   }
 }
+
+/* v0.13.1: profile lives apart from the primary workflow. */
+.app-header .profile-navigation {
+  margin-left: auto;
+  flex-shrink: 0;
+}
+.profile-navigation a {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+.profile-nav-icon {
+  position: relative;
+  width: 16px;
+  height: 16px;
+  border: 1.5px solid currentColor;
+  border-radius: 50%;
+  font-size: 0;
+}
+.profile-nav-icon::before {
+  content: '';
+  position: absolute;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: currentColor;
+  top: 2px;
+  left: calc(50% - 2.5px);
+}
+.profile-nav-icon::after {
+  content: '';
+  position: absolute;
+  width: 9px;
+  height: 5px;
+  border-radius: 7px 7px 3px 3px;
+  background: currentColor;
+  bottom: 1.5px;
+  left: calc(50% - 4.5px);
+}
+.profile-page {
+  max-width: 1060px;
+  margin-inline: auto;
+}
+.profile-page .profile-panel .disclosure {
+  margin-top: 12px;
+}
+.profile-page .profile-panel .disclosure-body {
+  padding: 18px;
+}
+.profile-page .country-field {
+  max-width: 36rem;
+  margin: 10px 0;
+}
+.profile-page .authorization-record {
+  margin: 14px 0;
+  padding: 16px;
+  border-radius: 8px;
+}
+.profile-page .authorization-question {
+  margin: 14px 0;
+}
+.profile-page .authorization-question label {
+  margin-right: 18px !important;
+}
+@media (max-width: 780px) {
+  .app-header .profile-navigation {
+    order: 1;
+    width: auto;
+  }
+  .app-header nav[aria-label='Main navigation'] {
+    order: 2;
+  }
+}

@@ -29,7 +29,7 @@ const app = {
   jobPosting: { canonicalApplyUrl: url },
 };
 const result: InspectionResult = {
-  version: '1',
+  version: '2',
   provider: 'LEVER',
   finalUrl: url,
   fields: [],

@@ -288,3 +288,19 @@ test('manual answers never generate, and stale cache and token changes block rev
     page.getByRole('button', { name: 'Copy approved answer' })
   ).toHaveCount(0);
 });
+
+test('demographic questions are manual-only and cannot be added in the answer editor', async ({
+  page,
+}) => {
+  const { calls, questions } = await setup(page);
+  const before = calls.length;
+  await page
+    .getByLabel('Question', { exact: true })
+    .fill('Do you identify as transgender?');
+  await expect(page.getByText(/Manual only — complete directly/)).toBeVisible();
+  await expect(
+    page.getByRole('button', { name: 'Add question' })
+  ).toBeDisabled();
+  expect(calls.length).toBe(before);
+  expect(questions).toHaveLength(0);
+});

@@ -15,7 +15,12 @@ import {
   packageFingerprint,
 } from './application-workspace';
 import { validateFetchUrl } from './imports/safe-fetch';
-import { CandidateProfileInputSchema } from './candidate-profile';
+import {
+  CandidateProfileInputSchema,
+  WorkAuthorizationsSchema,
+} from './candidate-profile';
+import { isManualOnlyQuestion } from './application-question-policy';
+import { suggestCompensation } from './compensation-suggestion';
 import { loadTailoringContext } from './preparation/tailoring';
 import { loadAnswerContext } from './preparation/application-answers';
 import { ANSWER_VERSION } from './application-answers';
@@ -98,6 +103,7 @@ async function getSources(
       include: { answers: { where: { approvedAt: { not: null } } } },
     });
     for (const q of questions) {
+      if (isManualOnlyQuestion(q.question)) continue;
       const input = context.input(q);
       const approved = q.answers.find(
         (a) =>
@@ -117,8 +123,15 @@ async function getSources(
   return {
     profile: {
       ...profile,
+      workAuthorizations:
+        WorkAuthorizationsSchema.safeParse(profile.workAuthorizations).data ??
+        [],
       minimumBaseSalary: prefs.success ? prefs.data.minimumBaseSalary : null,
     },
+    compensation: suggestCompensation(
+      app.jobPosting.metadata,
+      prefs.success ? prefs.data.minimumBaseSalary : null
+    ),
     currentWork: currentWork.length === 1 ? currentWork[0] : null,
     education: profile.education.length === 1 ? profile.education[0] : null,
     resume,
@@ -142,8 +155,22 @@ export async function formWorkspace(id: string) {
       };
     const result = InspectionResultSchema.safeParse(row.result);
     const overrides = OverridesSchema.safeParse(row.overrides);
-    const valid = result.success ? result.data : null;
-    const saved = overrides.success ? overrides.data : {};
+    const valid = result.success ? redactManualFields(result.data) : null;
+    const saved =
+      overrides.success && valid
+        ? Object.fromEntries(
+            Object.entries(overrides.data).filter(([id, override]) => {
+              const field = valid.fields.find((f) => f.id === id);
+              return (
+                field &&
+                !(
+                  override.mode === 'manual' &&
+                  (field.manualOnly || isManualOnlyQuestion(field.label))
+                )
+              );
+            })
+          )
+        : {};
     const stale =
       !valid || inspectionStale(row, valid, app.jobPosting.canonicalApplyUrl);
     const mappings = valid
@@ -313,8 +340,8 @@ export async function processFormInspection(
       where: { applicationId: id },
     });
     if (!row || row.runId !== runId || row.status !== 'RUNNING') return;
-    const result = InspectionResultSchema.parse(
-      await inspect(row.requestedUrl)
+    const result = redactManualFields(
+      InspectionResultSchema.parse(await inspect(row.requestedUrl))
     );
     // Only identical field inventories on the same final page keep overrides.
     const before = InspectionResultSchema.safeParse(row.result);
@@ -353,4 +380,22 @@ export async function processFormInspection(
         : 'Inspection failed. Check that Chromium is installed and the page is available, then retry.'
     );
   }
+}
+
+/** Public field inventory only; never expose or persist selected demographic values. */
+export function redactManualFields(result: InspectionResult): InspectionResult {
+  return {
+    ...result,
+    fields: result.fields.map((field) =>
+      field.manualOnly || isManualOnlyQuestion(field.label)
+        ? {
+            ...field,
+            manualOnly: true,
+            options: [],
+            selected: [],
+            existing: false,
+          }
+        : field
+    ),
+  };
 }

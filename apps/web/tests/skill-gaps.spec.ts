@@ -202,11 +202,16 @@ test('skill comparison is explicit, per resume, navigation persistent and invali
   expect(requests).toBe(2);
   await page.getByRole('button', { name: 'Load saved searches' }).click();
   await expect(page.getByText('Senior Software Engineer – 24h')).toBeVisible();
+  await page.getByRole('link', { name: 'Profile', exact: true }).click();
   await page.getByRole('button', { name: 'Load profile' }).click();
   await expect(page.getByLabel('Name', { exact: true })).toHaveValue(
     profile.name
   );
   await page.getByRole('button', { name: 'Save profile' }).click();
+  await expect(
+    page.getByRole('button', { name: 'Edit profile' })
+  ).toBeVisible();
+  await page.getByRole('link', { name: 'Discovery', exact: true }).click();
   await expect(
     page.getByText(/Skill gap results may be outdated/)
   ).toBeVisible();

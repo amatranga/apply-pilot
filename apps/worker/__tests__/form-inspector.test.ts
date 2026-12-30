@@ -105,7 +105,7 @@ test('provider application links are followed only if unique, and GET only', asy
   assert.equal(result.finalUrl, root + '/apply');
   assert.ok(result.fields.length);
 });
-test('Greenhouse and Ashby adapters recognize exact fallback machine labels and generic custom controls stay unsupported', async () => {
+test('Greenhouse and Ashby adapters recognize exact fallback machine labels and custom controls expose unknown choices', async () => {
   for (const [url, provider, inputName] of [
     [
       'https://boards.greenhouse.io/example/jobs/123',
@@ -122,7 +122,8 @@ test('Greenhouse and Ashby adapters recognize exact fallback machine labels and 
     );
     assert.equal(result.provider, provider);
     assert.equal(result.fields[0].label, 'First name');
-    assert.equal(result.fields[1].kind, 'UNSUPPORTED');
+    assert.equal(result.fields[1].kind, 'SELECT');
+    assert.equal(result.fields[1].optionsUnknown, true);
   }
 });
 test('sign-in page is a partial inspection; no credentials are captured', async () => {
@@ -167,4 +168,61 @@ test('pinned GET rejects a private redirect before connecting and refuses mixed 
     },
   });
   await assert.rejects(mixed(root), /non-public/);
+});
+
+test('Greenhouse screenshot-derived inventory reads custom options, hidden attachments and manual-only fields without clicking', async () => {
+  const url = 'https://job-boards.greenhouse.io/example/jobs/123';
+  const result = await inspectApplicationForm(url, async (u) =>
+    response(
+      u,
+      `<!doctype html><form>
+    <label for="first">First Name *</label><input id="first" required>
+    <label for="last">Last Name *</label><input id="last" required>
+    <label for="email">Email *</label><input type="email" id="email" required>
+    <div><label for="country">Country *</label><input role="combobox" id="country" aria-controls="countries" aria-required="true">
+    <div id="countries" role="listbox"><div role="option" data-value="us">🇺🇸 United States +1</div><div role="option" data-value="ca">Canada +1</div></div>
+    <label for="phone">Phone *</label><input type="tel" id="phone" required></div>
+    <div><p>Resume/CV *</p><input id="resume" name="resume" type="file" hidden required><button type="button">Attach</button></div>
+    <div><p>Cover Letter</p><input id="cover_letter" name="cover_letter" type="file" hidden><button type="button">Attach</button></div>
+    <label for="event">What's one of the best live events you've attended? *</label><input id="event" required>
+    <label for="area">Do you currently live in the greater Chicago area? *</label><input id="area" role="combobox" aria-required="true">
+    <label for="hybrid">We are in office 3 days per week (Tuesday-Thursday). Please confirm if you are open to that hybrid schedule. *</label><input id="hybrid" role="combobox" aria-required="true">
+    <label for="salary">What are your compensation expectations? *</label><input id="salary" required>
+    <label for="auth">Are you currently eligible to work in the United States?</label><input id="auth" role="combobox">
+    <label for="visa">Do you now, or in the future, require visa sponsorship to continue working in the United States?</label><input id="visa" role="combobox">
+    <label for="address">Primary Address *</label><input id="address" required>
+    <label for="source">How did you hear about us? *</label><input id="source" role="combobox" aria-required="true" aria-controls="sources"><div id="sources" role="listbox"><div role="option">LinkedIn</div><div role="option">Other Job Board (Please Specify Below)</div></div>
+    <label for="other">Additional Information:</label><input id="other">
+    <h2>U.S. Standard Demographic Questions</h2>
+    <label for="gender">Gender identity</label><input id="gender" role="combobox" aria-controls="genders"><div id="genders" role="listbox" aria-multiselectable="true"><div role="option" aria-selected="true">EXAMPLE_PRIVATE_VALUE</div></div>
+    <label>Racial/ethnic background <input role="combobox"></label>
+    <label>Sexual orientation <input role="combobox"></label>
+    <label>Do you identify as transgender? <input role="combobox"></label>
+    <label>Disability <input role="combobox"></label>
+    <label>Veteran status <input role="combobox"></label>
+    <button type="submit">Submit application</button></form>`
+    )
+  );
+  assert.equal(result.provider, 'GREENHOUSE');
+  assert.equal(result.fields.length, 22);
+  const country = result.fields.find((f) => f.label.startsWith('Country'))!;
+  assert.equal(country.phoneCountry, true);
+  assert.equal(country.kind, 'SELECT');
+  assert.equal(country.options.length, 2);
+  assert.equal(result.fields.filter((f) => f.kind === 'FILE').length, 2);
+  assert.equal(
+    result.fields.find((f) => f.label.includes('greater Chicago'))
+      ?.optionsUnknown,
+    true
+  );
+  assert.equal(
+    result.fields.find((f) => f.label.includes('hear about'))?.options[1].label,
+    'Other Job Board (Please Specify Below)'
+  );
+  assert.equal(result.fields.filter((f) => f.manualOnly).length, 6);
+  assert.deepEqual(
+    result.fields.find((f) => f.label === 'Gender identity')?.selected,
+    []
+  );
+  assert.equal(result.controls.filter((c) => c.kind === 'SUBMIT').length, 1);
 });

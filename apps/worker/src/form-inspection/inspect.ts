@@ -17,6 +17,7 @@ import {
   type PublicResponse,
 } from './public-get';
 import { readFormDom } from './dom';
+import { isManualOnlyQuestion } from '@applypilot/discovery/application-question-policy';
 import {
   allowedResource,
   chooseApplyLink,
@@ -206,8 +207,14 @@ export async function inspectApplicationForm(
                   locator.elementId,
                   field.label
                 );
+            const manualOnly =
+              normalized.manualOnly || isManualOnlyQuestion(label);
             fields.push({
               ...normalized,
+              manualOnly,
+              ...(manualOnly
+                ? { selected: [], existing: false, options: [] }
+                : {}),
               label,
               locator,
               id: identity({
@@ -275,7 +282,11 @@ export async function inspectApplicationForm(
           'Some resources or requests were blocked by read-only network restrictions.'
         );
       if (
-        data.fields.some((f) => f.kind === 'UNSUPPORTED' || f.optionsTruncated)
+        data.fields.some(
+          (f) =>
+            !f.manualOnly &&
+            (f.kind === 'UNSUPPORTED' || f.optionsTruncated || f.optionsUnknown)
+        )
       )
         warnings.push('Some controls or choices require manual inspection.');
       if (data.controls.some((c) => c.kind === 'NAVIGATION'))

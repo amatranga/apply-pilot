@@ -12,6 +12,10 @@ import type {
   Overrides,
 } from '@applypilot/discovery/form-mapping';
 import { ConfirmButton } from '../ConfirmationDialog';
+import {
+  classifyApplicationQuestion,
+  isManualOnlyQuestion,
+} from '@applypilot/discovery/application-question-policy';
 import PersistentDetails from '../PersistentDetails';
 
 type Draft = { runId: string; revision: number; overrides: Overrides };
@@ -48,7 +52,13 @@ function MappingRow({
   change: (next?: FieldOverride) => void;
   disabled: boolean;
 }) {
-  const manual = override?.mode === 'manual';
+  const manualOnly =
+    field.manualOnly ||
+    isManualOnlyQuestion(field.label) ||
+    mapping?.status === 'MANUAL_ONLY';
+  const compensation =
+    classifyApplicationQuestion(field.label) === 'COMPENSATION';
+  const manual = !manualOnly && !compensation && override?.mode === 'manual';
   const values = manual ? override.values : [''];
   const choices = [
     'SELECT',
@@ -58,7 +68,11 @@ function MappingRow({
   ].includes(field.kind);
   const multi = ['MULTI_SELECT', 'CHECKBOX_GROUP'].includes(field.kind);
   const supported =
-    !['FILE', 'UNSUPPORTED'].includes(field.kind) && !field.optionsTruncated;
+    !manualOnly &&
+    !compensation &&
+    !['FILE', 'UNSUPPORTED'].includes(field.kind) &&
+    !field.optionsTruncated &&
+    !field.optionsUnknown;
   return (
     <article className="form-mapping-row">
       <div>
@@ -67,22 +81,33 @@ function MappingRow({
             {field.label}
             {field.required ? ' *' : ''}
           </strong>
-          {mapping && (
-            <span className={'chip ' + statusClass(mapping.status)}>
-              {stateLabel(mapping.status)}
-            </span>
+          {manualOnly ? (
+            <span className="chip">Manual only</span>
+          ) : (
+            mapping && (
+              <span className={'chip ' + statusClass(mapping.status)}>
+                {stateLabel(mapping.status)}
+              </span>
+            )
           )}
         </div>
         <p className="muted small">
           {stateLabel(field.kind)} · {field.required ? 'Required' : 'Optional'}
           {field.existing ? ' · Existing/default value present' : ''}
         </p>
-        {field.selected.length > 0 && field.kind !== 'CHECKBOX' && (
-          <p className="small">
-            Observed default: {displayValues(field, field.selected)}
+        {!manualOnly &&
+          field.selected.length > 0 &&
+          field.kind !== 'CHECKBOX' && (
+            <p className="small">
+              Observed default: {displayValues(field, field.selected)}
+            </p>
+          )}
+        {!manualOnly && !!field.optionsUnknown && (
+          <p className="small muted">
+            Options unknown — inspect on employer site.
           </p>
         )}
-        {!!field.options.length && (
+        {!manualOnly && !!field.options.length && (
           <details className="form-options">
             <summary>
               {field.options.length} available option(s)
@@ -97,98 +122,132 @@ function MappingRow({
         )}
       </div>
       <div className="form-mapping-source">
-        {mapping && (
-          <>
-            {mapping.values.length > 0 && (
-              <p className="mapping-value">
-                {displayValues(field, mapping.values)}
+        {manualOnly ? (
+          <p className="small muted">
+            {field.required
+              ? 'Required. Complete directly on the employer site.'
+              : 'Optional. Left untouched; no answer collected.'}
+          </p>
+        ) : (
+          mapping && (
+            <>
+              {mapping.values.length > 0 && (
+                <p className="mapping-value">
+                  {displayValues(field, mapping.values)}
+                </p>
+              )}
+              {mapping.suggestion && (
+                <div className="notice notice-warning">
+                  <strong>
+                    {mapping.suggestion.amount !== null
+                      ? `Suggested: ${mapping.suggestion.amount.toLocaleString('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 })}/year`
+                      : 'Compensation needs review'}
+                  </strong>
+                  <p>{mapping.suggestion.message}</p>
+                </div>
+              )}
+              <p className="small muted">
+                {mapping.source ? stateLabel(mapping.source) + ' · ' : ''}
+                {mapping.message}
               </p>
-            )}
-            <p className="small muted">
-              {mapping.source ? stateLabel(mapping.source) + ' · ' : ''}
-              {mapping.message}
-            </p>
-          </>
+            </>
+          )
         )}
       </div>
       <div className="form-mapping-edit">
-        <label className="stacked-field">
-          Mapping for {field.label}
-          <select
-            disabled={disabled}
-            value={override?.mode ?? 'auto'}
-            onChange={(e) => {
-              if (e.target.value === 'auto') change();
-              else if (e.target.value === 'skip') change({ mode: 'skip' });
-              else change({ mode: 'manual', values: multi ? [] : [''] });
-            }}
-          >
-            <option value="auto">Use suggested mapping</option>
-            {supported && <option value="manual">Enter manually</option>}
-            <option value="skip">Skip field</option>
-          </select>
-        </label>
-        {manual && supported && (
-          <label className="stacked-field">
-            Value for {field.label}
-            {choices ? (
+        {manualOnly ? null : compensation ? (
+          <p className="small muted">
+            Review and approve in Application answers.
+          </p>
+        ) : (
+          <>
+            <label className="stacked-field">
+              Mapping for {field.label}
               <select
                 disabled={disabled}
-                multiple={multi}
-                value={multi ? values : (values[0] ?? '')}
-                onChange={(e) =>
-                  change({
-                    mode: 'manual',
-                    values: multi
-                      ? Array.from(e.currentTarget.selectedOptions).map(
-                          (o) => o.value
-                        )
-                      : [e.currentTarget.value],
-                  })
-                }
+                value={override?.mode ?? 'auto'}
+                onChange={(e) => {
+                  if (e.target.value === 'auto') change();
+                  else if (e.target.value === 'skip') change({ mode: 'skip' });
+                  else
+                    change({
+                      mode: 'manual',
+                      values: mapping?.values.length
+                        ? [...mapping.values]
+                        : multi
+                          ? []
+                          : [''],
+                    });
+                }}
               >
-                {!multi && <option value="">Select an option</option>}
-                {field.options
-                  .filter((o) => o.value)
-                  .map((o, i) => (
-                    <option key={i} value={o.value}>
-                      {o.label}
-                    </option>
-                  ))}
+                <option value="auto">Use suggested mapping</option>
+                {supported && <option value="manual">Enter manually</option>}
+                <option value="skip">Skip field</option>
               </select>
-            ) : field.kind === 'CHECKBOX' ? (
-              <select
-                disabled={disabled}
-                value={values[0] ?? ''}
-                onChange={(e) =>
-                  change({ mode: 'manual', values: [e.target.value] })
-                }
-              >
-                <option value="">Select a value</option>
-                <option value="true">Checked</option>
-                <option value="false">Unchecked</option>
-              </select>
-            ) : field.kind === 'TEXTAREA' ? (
-              <textarea
-                disabled={disabled}
-                rows={3}
-                maxLength={Math.min(10000, field.maxLength ?? 10000)}
-                value={values[0] ?? ''}
-                onChange={(e) =>
-                  change({ mode: 'manual', values: [e.target.value] })
-                }
-              />
-            ) : (
-              <input
-                disabled={disabled}
-                maxLength={Math.min(10000, field.maxLength ?? 10000)}
-                value={values[0] ?? ''}
-                onChange={(e) =>
-                  change({ mode: 'manual', values: [e.target.value] })
-                }
-              />
+            </label>
+            {manual && supported && (
+              <label className="stacked-field">
+                Value for {field.label}
+                {choices ? (
+                  <select
+                    disabled={disabled}
+                    multiple={multi}
+                    value={multi ? values : (values[0] ?? '')}
+                    onChange={(e) =>
+                      change({
+                        mode: 'manual',
+                        values: multi
+                          ? Array.from(e.currentTarget.selectedOptions).map(
+                              (o) => o.value
+                            )
+                          : [e.currentTarget.value],
+                      })
+                    }
+                  >
+                    {!multi && <option value="">Select an option</option>}
+                    {field.options
+                      .filter((o) => o.value)
+                      .map((o, i) => (
+                        <option key={i} value={o.value}>
+                          {o.label}
+                        </option>
+                      ))}
+                  </select>
+                ) : field.kind === 'CHECKBOX' ? (
+                  <select
+                    disabled={disabled}
+                    value={values[0] ?? ''}
+                    onChange={(e) =>
+                      change({ mode: 'manual', values: [e.target.value] })
+                    }
+                  >
+                    <option value="">Select a value</option>
+                    <option value="true">Checked</option>
+                    <option value="false">Unchecked</option>
+                  </select>
+                ) : field.kind === 'TEXTAREA' ? (
+                  <textarea
+                    disabled={disabled}
+                    rows={3}
+                    maxLength={Math.min(10000, field.maxLength ?? 10000)}
+                    value={values[0] ?? ''}
+                    onChange={(e) =>
+                      change({ mode: 'manual', values: [e.target.value] })
+                    }
+                  />
+                ) : (
+                  <input
+                    disabled={disabled}
+                    maxLength={Math.min(10000, field.maxLength ?? 10000)}
+                    value={values[0] ?? ''}
+                    onChange={(e) =>
+                      change({ mode: 'manual', values: [e.target.value] })
+                    }
+                  />
+                )}
+              </label>
             )}
-          </label>
+          </>
         )}
       </div>
     </article>
@@ -238,7 +297,12 @@ export default function ApplicationFormInspection({
     (acc, m) => ({
       mapped: acc.mapped + (m.status === 'MAPPED' ? 1 : 0),
       attention:
-        acc.attention + (['REVIEW', 'MISSING'].includes(m.status) ? 1 : 0),
+        acc.attention +
+        (['REVIEW', 'MISSING'].includes(m.status) ||
+        (m.status === 'MANUAL_ONLY' &&
+          result?.fields.find((f) => f.id === m.fieldId)?.required)
+          ? 1
+          : 0),
     }),
     { mapped: 0, attention: 0 }
   );
@@ -299,7 +363,14 @@ export default function ApplicationFormInspection({
     };
   }, [key, token, pending, inspection?.runId]);
   function update(fieldId: string, next?: FieldOverride) {
-    if (!inspection) return;
+    if (
+      !inspection ||
+      result?.fields.some(
+        (f) =>
+          f.id === fieldId && (f.manualOnly || isManualOnlyQuestion(f.label))
+      )
+    )
+      return;
     const updated = { ...overrides };
     if (next) updated[fieldId] = next;
     else delete updated[fieldId];
