@@ -1,8 +1,23 @@
 import { z } from 'zod';
+import {
+  countryByCode,
+  countryMatches,
+  countryKey,
+  countries,
+} from './countries';
+import {
+  classifyApplicationQuestion,
+  isManualOnlyQuestion,
+} from './application-question-policy';
+import type { WorkAuthorization } from './candidate-profile';
+import {
+  salarySuggestionForQuestion,
+  type CompensationSuggestion,
+} from './compensation-suggestion';
 
-export const INSPECTOR_VERSION = '1';
+export const INSPECTOR_VERSION = '2';
 export const MAX_FIELDS = 150;
-export const MAX_OPTIONS = 200;
+export const MAX_OPTIONS = 300;
 export const MAX_VALUE = 10_000;
 export const FIELD_KINDS = [
   'TEXT',
@@ -31,6 +46,10 @@ export const FormFieldSchema = z
     required: z.boolean(),
     options: z.array(option).max(MAX_OPTIONS),
     optionsTruncated: z.boolean(),
+    optionsUnknown: z.boolean().optional(),
+    custom: z.boolean().optional(),
+    phoneCountry: z.boolean().optional(),
+    manualOnly: z.boolean().optional(),
     existing: z.boolean(),
     selected: z.array(z.string().max(500)).max(MAX_OPTIONS),
     maxLength: z.number().int().positive().max(1_000_000).nullable(),
@@ -113,6 +132,9 @@ export type MappingSources = {
     lastName?: string | null;
     email?: string | null;
     phone?: string | null;
+    phoneCountryCode?: string | null;
+    residenceCountryCode?: string | null;
+    workAuthorizations?: WorkAuthorization[];
     location?: string | null;
     headline?: string | null;
     linkedinUrl?: string | null;
@@ -120,6 +142,7 @@ export type MappingSources = {
     yearsOfExperience: number | null;
     minimumBaseSalary: number | null;
   };
+  compensation?: CompensationSuggestion;
   currentWork: { employer: string; title: string } | null;
   education: {
     institution: string;
@@ -131,11 +154,12 @@ export type MappingSources = {
 };
 export type FieldMapping = {
   fieldId: string;
-  status: 'MAPPED' | 'MISSING' | 'REVIEW' | 'SKIPPED';
+  status: 'MAPPED' | 'MISSING' | 'REVIEW' | 'SKIPPED' | 'MANUAL_ONLY';
   source: 'PROFILE' | 'CAREER' | 'RESUME' | 'ANSWER' | 'MANUAL' | null;
   values: string[];
   referenceId?: string;
   message: string;
+  suggestion?: CompensationSuggestion;
 };
 
 export function detectProvider(url: string): FormProvider {
@@ -176,6 +200,10 @@ export function validateManual(
   field: FormField,
   values: string[]
 ): string | null {
+  if (field.manualOnly || isManualOnlyQuestion(field.label))
+    return 'Manual only — complete directly on the employer site.';
+  if (classifyApplicationQuestion(field.label) === 'COMPENSATION')
+    return 'Review and approve compensation in Application answers for this job.';
   if (field.kind === 'FILE' || field.kind === 'UNSUPPORTED')
     return 'This field requires manual handling on the employer site.';
   if (!values.length || values.some((v) => !v.trim() || v.length > MAX_VALUE))
@@ -184,7 +212,7 @@ export function validateManual(
     field.kind === 'MULTI_SELECT' || field.kind === 'CHECKBOX_GROUP';
   if ((!multi && values.length !== 1) || new Set(values).size !== values.length)
     return 'Select a valid number of distinct values.';
-  if (field.optionsTruncated && isChoice(field))
+  if ((field.optionsTruncated || field.optionsUnknown) && isChoice(field))
     return 'Available choices are incomplete; handle this field manually.';
   if (
     isChoice(field) &&
@@ -339,6 +367,21 @@ export function mapFields(
       status: 'MISSING',
       message,
     });
+    const category = classifyApplicationQuestion(field.label);
+    // This precedes overrides, existing/default values and approved answers.
+    if (field.manualOnly || isManualOnlyQuestion(field.label))
+      return {
+        ...base,
+        values: [],
+        status: 'MANUAL_ONLY',
+        message: field.required
+          ? 'Manual only — required; complete directly on the employer site.'
+          : 'Manual only — optional; left untouched on the employer site.',
+      };
+    const answers = sources.answers.filter(
+      (answer) =>
+        normalizeLabel(answer.question) === normalizeLabel(field.label)
+    );
     const override = overrides[field.id];
     if (override?.mode === 'skip')
       return {
@@ -349,7 +392,7 @@ export function mapFields(
           ? 'Required field skipped; needs attention.'
           : 'Optional field skipped.',
       };
-    if (override?.mode === 'manual') {
+    if (override?.mode === 'manual' && category !== 'COMPENSATION') {
       const issue = validateManual(field, override.values);
       return issue
         ? review(issue)
@@ -357,15 +400,53 @@ export function mapFields(
     }
     if (field.kind === 'UNSUPPORTED')
       return review('Unsupported custom control; inspect manually.');
-    if (sensitive.test(field.label)) {
+    if (field.optionsUnknown || field.optionsTruncated)
       return review(
-        /\b(salary|compensation|pay expectation)\b/i.test(field.label) &&
-          sources.profile.minimumBaseSalary !== null
-          ? 'Confirm salary expectations manually. Profile minimum is ' +
-              sources.profile.minimumBaseSalary.toLocaleString('en-US') +
-              ' USD/year; it is not an answer.'
-          : 'Sensitive declaration or consent; requires explicit manual input.'
+        'Available choices are unknown or incomplete; handle this field manually.'
       );
+    if (field.existing && !field.phoneCountry)
+      return review(
+        'Employer form has an existing/default value; verify before replacing it.'
+      );
+    // Approved answers use only one unique exact display label (never a guessed option/value).
+    const resolve = (text: string) => {
+      if (isChoice(field)) {
+        const matches = field.options.filter(
+          (o) => o.value && normalizeLabel(o.label) === normalizeLabel(text)
+        );
+        if (matches.length !== 1) return null;
+        return [matches[0].value];
+      }
+      if (!canText(field)) return null;
+      // Compensation is allowed here only via a current approved Answer, not a mapping override.
+      const issue =
+        category === 'COMPENSATION'
+          ? validateManual({ ...field, label: 'Approved answer' }, [text])
+          : validateManual(field, [text]);
+      return issue ? null : [text];
+    };
+    if (category === 'COMPENSATION') {
+      const approved = answers.length === 1 ? resolve(answers[0].text) : null;
+      if (approved)
+        return mapped(
+          'ANSWER',
+          approved,
+          'Current explicitly approved job-specific compensation answer. Review before filling.',
+          answers[0].id
+        );
+      return {
+        ...review(
+          'Review compensation in Application answers. Profile minimum is not an answer.'
+        ),
+        ...(sources.compensation
+          ? {
+              suggestion: salarySuggestionForQuestion(
+                sources.compensation,
+                field.label
+              ),
+            }
+          : {}),
+      };
     }
     if (field.kind === 'FILE') {
       if (
@@ -389,10 +470,88 @@ export function mapFields(
       field.optionsTruncated
     )
       return review('Confirm checkbox or incomplete choices manually.');
-    if (field.existing)
+    if (answers.length === 1) {
+      const values = resolve(answers[0].text);
+      if (values)
+        return mapped(
+          'ANSWER',
+          values,
+          'Exact question matches a current approved answer.',
+          answers[0].id
+        );
       return review(
-        'Employer form has an existing/default value; verify before replacing it.'
+        'Approved answer does not match a uniquely available option or field format.'
       );
+    }
+    if (answers.length > 1)
+      return review('Multiple approved answers match this field.');
+    if (category === 'WORK_AUTHORIZATION' || category === 'SPONSORSHIP') {
+      const fact = authorizationSuggestion(
+        field.label,
+        sources.profile.workAuthorizations ?? []
+      );
+      const values = fact === null ? null : resolve(fact ? 'Yes' : 'No');
+      return values
+        ? {
+            ...mapped(
+              'PROFILE',
+              values,
+              'Saved country-specific authorization. Review and confirm this mapping.'
+            ),
+            status: 'REVIEW',
+          }
+        : review(
+            'Confirm country-specific authorization or sponsorship manually.'
+          );
+    }
+    if (sensitive.test(field.label))
+      return review('Sensitive declaration requires explicit manual input.');
+    const countryKind =
+      field.phoneCountry ||
+      /^(?:phone country|phone country code|calling code|dialing code|dialling code|telephone country code|country calling code)$/.test(
+        normalizeLabel(field.label)
+      )
+        ? 'phone'
+        : /^(?:country of residence|residence country|current country)$/.test(
+              normalizeLabel(field.label)
+            )
+          ? 'residence'
+          : null;
+    if (countryKind) {
+      const country = countryByCode(
+        countryKind === 'phone'
+          ? sources.profile.phoneCountryCode
+          : sources.profile.residenceCountryCode
+      );
+      if (!country)
+        return missing('No matching country configured in your profile.');
+      if (isChoice(field)) {
+        const options = countryOptions(field, country, countryKind === 'phone');
+        return options.length === 1
+          ? {
+              ...mapped(
+                'PROFILE',
+                [options[0].value],
+                'Unique country option matches configured profile country.'
+              ),
+              ...(field.existing
+                ? {
+                    status: 'REVIEW' as const,
+                    message:
+                      'Employer form has a default country. Confirm the suggested country.',
+                  }
+                : {}),
+            }
+          : review('No unique country option matches your configured country.');
+      }
+      return canText(field)
+        ? mapped(
+            'PROFILE',
+            [countryKind === 'phone' ? country.phoneCode! : country.name],
+            'Explicit profile country.'
+          )
+        : review('Confirm country manually.');
+    }
     const key = profileKey(field);
     const fromWork = key === 'employer' || key === 'title';
     const fromEducation =
@@ -410,6 +569,14 @@ export function mapFields(
             '.'
         );
       const value = String(raw);
+      if (
+        key === 'phone' &&
+        value.startsWith('+') &&
+        fields.some((f) => f.phoneCountry)
+      )
+        return review(
+          'Separate phone-country selector detected. Confirm the national phone number (without duplicating the calling code).'
+        );
       if (isChoice(field)) {
         const options = field.options.filter(
           (o) => o.value && normalizeLabel(o.label) === normalizeLabel(value)
@@ -432,23 +599,94 @@ export function mapFields(
             'Exact field label or autocomplete matches saved data.'
           );
     }
-    const answers = sources.answers.filter(
-      (answer) =>
-        normalizeLabel(answer.question) === normalizeLabel(field.label)
-    );
-    if (answers.length === 1 && canText(field)) {
-      const issue = validateManual(field, [answers[0].text]);
-      if (!issue)
-        return mapped(
-          'ANSWER',
-          [answers[0].text],
-          'Exact question matches a current approved answer.',
-          answers[0].id
-        );
-      return review(issue);
-    }
     return field.required
       ? missing('No reliable saved mapping.')
       : review('No reliable saved mapping; optional.');
   });
+}
+
+/** Only resolve an explicitly named country; never infer from phone, residence or job location. */
+function authorizationSuggestion(
+  label: string,
+  facts: WorkAuthorization[]
+): boolean | null {
+  if (
+    /\b(?:without|not|never|unable|prohibited|no sponsorship|except)\b/i.test(
+      label
+    )
+  )
+    return null;
+  const normalized = countryKey(label);
+  const matched = countries.filter((country) =>
+    [country.name, ...country.aliases].some((alias) => {
+      const key = countryKey(alias);
+      if (key.length <= 3) {
+        // Uppercase abbreviation required: e.g. US, not the pronoun "us".
+        const escaped = alias.replace(/\./g, '\\.');
+        return new RegExp('(?:^|[^A-Za-z])' + escaped + '(?:$|[^A-Za-z])').test(
+          label
+        );
+      }
+      return (' ' + normalized + ' ').includes(' ' + key + ' ');
+    })
+  );
+  if (matched.length !== 1) return null;
+  const rows = facts.filter((f) => f.countryCode === matched[0].code);
+  if (rows.length !== 1) return null;
+  const [row] = rows;
+  if (classifyApplicationQuestion(label) === 'WORK_AUTHORIZATION')
+    return row.authorizedToWork;
+  // Only simple explicit temporal scope; ambiguous or visa-type questions are manual.
+  const now = /\b(?:now|currently|current|at present)\b/i.test(label);
+  const future =
+    /\b(?:future|later|eventually)\b/i.test(label) ||
+    /\bwill you require\b/i.test(label);
+  if (
+    !/\bsponsor(?:ship|ed)?\b/i.test(label) ||
+    /\b(?:authorized|authorised|eligible|right to work)\b/i.test(label)
+  )
+    return null;
+  if (now && future)
+    return row.requiresSponsorshipNow === true ||
+      row.requiresSponsorshipInFuture === true
+      ? true
+      : row.requiresSponsorshipNow === false &&
+          row.requiresSponsorshipInFuture === false
+        ? false
+        : null;
+  return now
+    ? row.requiresSponsorshipNow
+    : future
+      ? row.requiresSponsorshipInFuture
+      : null;
+}
+function countryOptions(
+  field: FormField,
+  country: NonNullable<ReturnType<typeof countryByCode>>,
+  phone: boolean
+) {
+  const named = field.options.filter((o) => {
+    if (!o.value) return false;
+    const code = o.label.match(/\+\d{1,4}\b/)?.[0];
+    const label = o.label
+      .replace(/\+\d{1,4}\b/g, '')
+      .replace(/\p{Regional_Indicator}/gu, '')
+      .replace(/[()]/g, '')
+      .trim();
+    return (
+      countryMatches(country, label) &&
+      (!phone || !code || code === country.phoneCode)
+    );
+  });
+  if (named.length) return named;
+  // +1, +44, etc are shared. Never identify a country by code alone.
+  if (
+    phone &&
+    country.phoneCode &&
+    countries.filter((c) => c.phoneCode === country.phoneCode).length === 1
+  )
+    return field.options.filter(
+      (o) => o.value && o.label.trim() === country.phoneCode
+    );
+  return [];
 }

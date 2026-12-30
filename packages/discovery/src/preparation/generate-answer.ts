@@ -16,6 +16,7 @@ import { extractJson } from './ai';
 import { loadAnswerContext } from './application-answers';
 import { PROFILE_ID } from './tailoring';
 import { reply, error } from './result';
+import { isManualOnlyQuestion } from '../application-question-policy';
 const questionWhere = (jobPostingId: string) => ({
   jobPostingId,
   profileId: PROFILE_ID,
@@ -32,6 +33,8 @@ export async function prepareAnswer(
     where: { ...questionWhere(id), id: questionId },
   });
   if (!question) return error('Question not found.', 404);
+  if (isManualOnlyQuestion(question.question))
+    return error('Manual only — complete directly on the employer site.', 422);
   const ctx = input.input(question);
   const key = { questionId: question.id, inputHash: ctx.inputHash };
   const where = { questionId_inputHash: key };

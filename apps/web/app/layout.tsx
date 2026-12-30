@@ -19,7 +19,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
     (href === '/applications' && pathname.startsWith('/applications/'));
   const validPath = routes.filter((route) => active(route.href));
 
-  if (!validPath.length) {
+  if (!validPath.length && pathname !== '/profile') {
     redirect('/discover');
   }
 
@@ -48,6 +48,17 @@ export default function RootLayout({ children }: { children: ReactNode }) {
                   {route.label}
                 </Link>
               ))}
+            </nav>
+            <nav className="profile-navigation" aria-label="Profile navigation">
+              <Link
+                href="/profile"
+                aria-current={active('/profile') ? 'page' : undefined}
+              >
+                <span className="profile-nav-icon" aria-hidden="true">
+                  ●
+                </span>{' '}
+                Profile
+              </Link>
             </nav>
           </div>
         </header>

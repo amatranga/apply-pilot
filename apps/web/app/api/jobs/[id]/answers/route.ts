@@ -16,6 +16,10 @@ import {
 } from '@applypilot/discovery/preparation/preparation-owner';
 import { loadAnswerContext } from '../../../_lib/application-answers';
 import { PROFILE_ID } from '../../../_lib/tailoring';
+import {
+  isManualOnlyQuestion,
+  classifyApplicationQuestion,
+} from '@applypilot/discovery/application-question-policy';
 
 export const runtime = 'nodejs';
 type Context = { params: Promise<{ id: string }> };
@@ -66,6 +70,18 @@ export async function GET(request: Request, context: Context) {
   });
   const rows = await Promise.all(
     questions.map(async ({ answers, _count, ...question }) => {
+      if (isManualOnlyQuestion(question.question))
+        return {
+          ...question,
+          draft: null,
+          current: false,
+          historyCount: _count.answers,
+          generationIssue:
+            'Manual only — complete directly on employer site. Delete any legacy saved answers.',
+          category: classifyApplicationQuestion(question.question),
+          manualOnly: true,
+          suggestion: null,
+        };
       const ctx = input.input(question);
       const current =
         answers[0]?.inputHash === ctx.inputHash
@@ -83,6 +99,9 @@ export async function GET(request: Request, context: Context) {
         draft: current ?? answers[0] ?? null,
         current: !!current,
         historyCount: _count.answers,
+        category: classifyApplicationQuestion(question.question),
+        manualOnly: false,
+        suggestion: ctx.suggestion,
         generationIssue:
           question.mode === 'NARRATIVE' &&
           requiresManualAnswer(question.question)
@@ -105,6 +124,11 @@ export async function POST(request: Request, context: Context) {
   const input = await loadAnswerContext(id);
   if (!input.ok) return error(input.error, input.status);
   if (action.action === 'create') {
+    if (isManualOnlyQuestion(action.input.question))
+      return error(
+        'Manual only — complete directly on the employer site; do not save an answer here.',
+        422
+      );
     if (
       action.input.mode === 'NARRATIVE' &&
       requiresManualAnswer(action.input.question)
@@ -155,6 +179,8 @@ export async function PATCH(request: Request, context: Context) {
     include: { question: true },
   });
   if (!draft) return error('Answer not found.', 404);
+  if (isManualOnlyQuestion(draft.question.question))
+    return error('Manual only — complete directly on the employer site.', 422);
   const input = await loadAnswerContext(id);
 
   const review = planAnswerReview(

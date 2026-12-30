@@ -11,6 +11,11 @@ import {
 } from '../index';
 import { aiModel } from './ai';
 import { PROFILE_ID } from './tailoring';
+import { classifyApplicationQuestion } from '../application-question-policy';
+import {
+  suggestCompensation,
+  salarySuggestionForQuestion,
+} from '../compensation-suggestion';
 
 export async function loadAnswerContext(
   jobId: string,
@@ -63,6 +68,13 @@ export async function loadAnswerContext(
       text: `${profile.yearsOfExperience} years of total professional experience`,
     });
   const description = job.description ?? '';
+  const prefs = CandidateProfileInputSchema.shape.preferences.safeParse(
+    profile.preferences
+  );
+  const compensation = suggestCompensation(
+    job.metadata,
+    prefs.success ? prefs.data.minimumBaseSalary : null
+  );
   return {
     ok: true as const,
     input(question: QuestionInput) {
@@ -84,6 +96,25 @@ export async function loadAnswerContext(
           description: narrative ? description.slice(0, 40_000) : '',
         },
         facts: narrative ? facts : [],
+        ...(classifyApplicationQuestion(question.question) === 'COMPENSATION'
+          ? {
+              compensation: salarySuggestionForQuestion(
+                compensation,
+                question.question
+              ),
+              compensationEvidenceHash: createHash('sha256')
+                .update(
+                  JSON.stringify({
+                    salary:
+                      (job.metadata as { salary?: unknown } | null)?.salary ??
+                      null,
+                    min: job.salaryMinUsd,
+                    max: job.salaryMaxUsd,
+                  })
+                )
+                .digest('hex'),
+            }
+          : {}),
       };
       const model = narrative ? aiModel() : null;
       const prompt = JSON.stringify(snapshot);
@@ -101,6 +132,7 @@ export async function loadAnswerContext(
         model,
         prompt,
         issue,
+        suggestion: snapshot.compensation ?? null,
         inputHash: answerInputHash(snapshot, model),
       };
     },

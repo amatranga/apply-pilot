@@ -1,6 +1,11 @@
 /** Pure evidence policy. A valid citation proves quotation provenance, not entailment. */
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
+import {
+  classifyApplicationQuestion,
+  isManualOnlyQuestion,
+} from './application-question-policy';
+import type { CompensationSuggestion } from './compensation-suggestion';
 import type { ResumeFact } from './resume-tailoring';
 
 export const ANSWER_VERSION = '1';
@@ -20,6 +25,8 @@ export type QuestionInput = z.infer<typeof QuestionInputSchema>;
 // The user must deliberately select narrative mode for career questions only.
 export function requiresManualAnswer(question: string) {
   return (
+    classifyApplicationQuestion(question) !== 'OTHER' ||
+    isManualOnlyQuestion(question) ||
     /\b(?:visa|sponsor(?:ship|ed)?|work authorization|authorized to work|right to work|citizenship|citizen|nationality|immigration|work permit|salary|compensation|pay expectations|expected (?:base )?pay|desired (?:base )?pay|base pay|hourly rate|wage|current pay|notice period|start date|available to start|availability|relocat(?:e|ion)|willing to|consent|certify|attest|agree to|background check|criminal|convict(?:ion|ed)?|disabilit(?:y|ies)|veteran|race|ethnicity|gender|sex(?:ual)?|religion|marital|age|date of birth|social security|ssn|phone number|email address|home address|references|security clearance|yes or no|how many years|number of years)\b/i.test(
       question
     ) ||
@@ -42,6 +49,8 @@ export type AnswerSnapshot = {
     description: string;
   };
   facts: AnswerFact[];
+  compensation?: CompensationSuggestion;
+  compensationEvidenceHash?: string;
 };
 export const answerInputHash = (
   snapshot: AnswerSnapshot,

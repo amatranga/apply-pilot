@@ -1,6 +1,5 @@
 'use client';
 
-import CandidateProfileEditor from '../components/discover/CandidateProfileEditor';
 import SearchForm from '../components/discover/SearchForm';
 import JobImportForm, {
   type ImportedJob,
@@ -232,7 +231,6 @@ export default function Home() {
       </section>
       <div className="discovery-layout">
         <aside className="discovery-sidebar">
-          <CandidateProfileEditor token={token} />
           <SavedSearches
             token={token}
             savedSearches={searches?.value.searches ?? []}

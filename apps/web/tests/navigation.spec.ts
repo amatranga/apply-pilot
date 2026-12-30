@@ -259,6 +259,10 @@ async function navigate(page: Page, name: string) {
     .getByRole('navigation')
     .getByRole('link', { name, exact: true })
     .click();
+  if (name === 'Profile')
+    await expect(
+      page.getByRole('heading', { name: 'ApplyPilot — Profile' })
+    ).toBeVisible();
   if (name === 'Discovery')
     await expect(
       page.getByRole('heading', { name: 'ApplyPilot — Discovery' })
@@ -287,11 +291,24 @@ test('discovery records, pagination, raw profile draft, history and tailoring su
   await expect(page.getByText('Senior Engineer 24h')).toBeVisible();
   await page.getByRole('button', { name: 'History', exact: true }).click();
   await expect(page.getByText(/COMPLETED/)).toBeVisible();
+  await navigate(page, 'Profile');
   await page.getByRole('button', { name: 'Load profile' }).click();
   await page.getByLabel('Name', { exact: true }).fill('Unsaved candidate');
+  await page.getByLabel('Phone country / calling code').selectOption('US');
+  await page.getByLabel('Country of residence').selectOption('CA');
+  await page.getByLabel('Add authorization country').selectOption('US');
+  await page
+    .getByRole('group', { name: 'Currently authorized to work' })
+    .getByRole('radio', { name: 'Yes', exact: true })
+    .check();
+  await page
+    .getByRole('group', { name: 'Requires visa sponsorship now' })
+    .getByRole('radio', { name: 'No', exact: true })
+    .check();
   await page
     .getByLabel('Primary Skills (one per line)')
     .fill('React\nType Script\n\n');
+  await navigate(page, 'Discovery');
   await page.getByLabel('Keywords').fill('Frontend');
   await page.getByLabel('Posted within').selectOption('72');
   await page.getByLabel('Repeat').selectOption('360');
@@ -323,12 +340,28 @@ test('discovery records, pagination, raw profile draft, history and tailoring su
   await expect(page.getByLabel('Keywords')).toHaveValue('Frontend');
   await expect(page.getByLabel('Posted within')).toHaveValue('72');
   await expect(page.getByLabel('Repeat')).toHaveValue('360');
+  await navigate(page, 'Profile');
   await expect(page.getByLabel('Name', { exact: true })).toHaveValue(
     'Unsaved candidate'
   );
+  await expect(page.getByLabel('Phone country / calling code')).toHaveValue(
+    'US'
+  );
+  await expect(page.getByLabel('Country of residence')).toHaveValue('CA');
+  await expect(
+    page
+      .getByRole('group', { name: 'Currently authorized to work' })
+      .getByRole('radio', { name: 'Yes', exact: true })
+  ).toBeChecked();
+  await expect(
+    page
+      .getByRole('group', { name: 'Requires visa sponsorship in the future' })
+      .getByRole('radio', { name: 'Unspecified', exact: true })
+  ).toBeChecked();
   await expect(page.getByLabel('Primary Skills (one per line)')).toHaveValue(
     'React\nType Script\n\n'
   );
+  await navigate(page, 'Discovery');
   await expect(page.getByText('Senior Engineer 24h')).toBeVisible();
   await expect(page.getByText(/COMPLETED/)).toBeVisible();
   await expect(
@@ -469,10 +502,12 @@ test('token changes clear data and UI without automatic requests', async ({
 }) => {
   const calls = await mockApi(page);
   await authenticate(page);
+  await navigate(page, 'Profile');
   await page.getByRole('button', { name: 'Load profile' }).click();
   await expect(page.getByLabel('Name', { exact: true })).toHaveValue(
     'Test Candidate'
   );
+  await navigate(page, 'Discovery');
   await page.getByRole('button', { name: 'Load saved searches' }).click();
   await expect(page.getByText('Senior Engineer 24h')).toBeVisible();
   await navigate(page, 'Career history');
@@ -485,10 +520,11 @@ test('token changes clear data and UI without automatic requests', async ({
   ).toBeVisible();
   await expect(page.getByText(/Test Employer/)).toHaveCount(0);
   await navigate(page, 'Discovery');
+  await expect(page.getByText('Senior Engineer 24h')).toHaveCount(0);
+  await navigate(page, 'Profile');
   await expect(
     page.getByRole('button', { name: 'Load profile' })
   ).toBeVisible();
-  await expect(page.getByText('Senior Engineer 24h')).toHaveCount(0);
   expect(calls.length).toBe(before);
 });
 
@@ -505,11 +541,12 @@ test('an in-flight request survives internal navigation but cannot repopulate a 
       }),
   });
   await authenticate(page);
+  await navigate(page, 'Profile');
   await page.getByRole('button', { name: 'Load profile' }).click();
   await expect.poll(() => started).toBe(true);
   await navigate(page, 'Career history');
   release?.();
-  await navigate(page, 'Discovery');
+  await navigate(page, 'Profile');
   await expect(page.getByLabel('Name', { exact: true })).toHaveValue(
     'Test Candidate'
   );
@@ -569,10 +606,12 @@ test('profile and saved-search mutations update cached data; manual refresh clea
   ).toBeVisible();
   expect(calls.length).toBe(before);
 
+  await navigate(page, 'Profile');
   await page.getByRole('button', { name: 'Load profile' }).click();
   await expect(page.getByLabel('Name', { exact: true })).toHaveValue(
     'Test Candidate'
   );
+  await navigate(page, 'Discovery');
   await page.getByRole('button', { name: 'Refresh jobs' }).click();
   await expect(page.getByText('Job page 1', { exact: true })).toBeVisible();
   await page.getByText('Tailor resume', { exact: true }).click();
@@ -580,11 +619,13 @@ test('profile and saved-search mutations update cached data; manual refresh clea
   await expect(
     page.getByRole('button', { name: 'Generate tailored resume (AI)' })
   ).toBeEnabled();
+  await navigate(page, 'Profile');
   await page.getByLabel('Name', { exact: true }).fill('Updated candidate');
   await page.getByRole('button', { name: 'Save profile' }).click();
   await expect(
     page.getByRole('button', { name: 'Edit profile' })
   ).toBeVisible();
+  await navigate(page, 'Discovery');
   await expect(page.getByText(/Job results may be outdated/)).toBeVisible();
   await expect(
     page.getByText(/Tailoring inputs may have changed/)
@@ -592,10 +633,12 @@ test('profile and saved-search mutations update cached data; manual refresh clea
   await expect(
     page.getByRole('button', { name: 'Approve resume' })
   ).toBeDisabled();
+  await navigate(page, 'Profile');
   await page.getByRole('button', { name: 'Edit profile' }).click();
   await expect(page.getByLabel('Name', { exact: true })).toHaveValue(
     'Updated candidate'
   );
+  await navigate(page, 'Discovery');
   await page.getByRole('button', { name: 'Refresh jobs' }).click();
   await expect(page.getByText(/Job results may be outdated/)).toHaveCount(0);
   await page

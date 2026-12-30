@@ -1,4 +1,25 @@
 import { z } from 'zod';
+import { countryByCode } from './countries';
+
+const countryCode = z
+  .string()
+  .refine((code) => !!countryByCode(code), 'Select a known country.');
+export const WorkAuthorizationSchema = z
+  .object({
+    countryCode,
+    authorizedToWork: z.boolean().nullable(),
+    requiresSponsorshipNow: z.boolean().nullable(),
+    requiresSponsorshipInFuture: z.boolean().nullable(),
+  })
+  .strict();
+export type WorkAuthorization = z.infer<typeof WorkAuthorizationSchema>;
+export const WorkAuthorizationsSchema = z
+  .array(WorkAuthorizationSchema)
+  .max(249)
+  .refine(
+    (rows) => new Set(rows.map((row) => row.countryCode)).size === rows.length,
+    'One authorization record per country.'
+  );
 
 const publicLink = z
   .string()
@@ -25,6 +46,15 @@ export const CandidateProfileInputSchema = z
     lastName: z.string().trim().min(1).max(120).nullable().optional(),
     email: z.string().trim().email().max(254).nullable().optional(),
     phone: z.string().trim().min(1).max(50).nullable().optional(),
+    phoneCountryCode: countryCode
+      .refine(
+        (code) => !!countryByCode(code)?.phoneCode,
+        'Select a country with a calling code.'
+      )
+      .nullable()
+      .optional(),
+    residenceCountryCode: countryCode.nullable().optional(),
+    workAuthorizations: WorkAuthorizationsSchema.optional(),
     linkedinUrl: publicLink.nullable().optional(),
     githubUrl: publicLink.nullable().optional(),
     headline: z.string().trim().max(200).nullable(),

@@ -11,6 +11,12 @@ import type {
   QuestionInput,
 } from '@applypilot/discovery';
 import PersistentDetails from '../PersistentDetails';
+import {
+  classifyApplicationQuestion,
+  isManualOnlyQuestion,
+  type QuestionCategory,
+} from '@applypilot/discovery/application-question-policy';
+import type { CompensationSuggestion } from '@applypilot/discovery/compensation-suggestion';
 
 type Draft = {
   id: string;
@@ -28,6 +34,9 @@ type Question = QuestionInput & {
   current: boolean;
   historyCount: number;
   generationIssue: string | null;
+  category?: QuestionCategory;
+  manualOnly?: boolean;
+  suggestion?: CompensationSuggestion | null;
 };
 type Workspace = {
   questions: Question[];
@@ -56,6 +65,8 @@ export default function ApplicationAnswers({
   const [busy, setBusy] = useUiState(`${key}:busy`, false);
   const [message, setMessage] = useUiState(`${key}:message`, '');
   const disabled = busy || !token || !!cached?.stale;
+  const category = classifyApplicationQuestion(question);
+  const manualOnly = isManualOnlyQuestion(question);
   const maxCharacters = limit === '' ? null : Number(limit);
   const validLimit =
     maxCharacters === null ||
@@ -173,8 +184,19 @@ export default function ApplicationAnswers({
                 career evidence to OpenAI and may incur charges.
               </p>
             )}
+            {manualOnly && (
+              <p className="notice notice-warning">
+                Manual only — complete directly on the employer site. ApplyPilot
+                does not store these answers.
+              </p>
+            )}
             <button
-              disabled={!question.trim() || !validLimit}
+              disabled={
+                !question.trim() ||
+                !validLimit ||
+                manualOnly ||
+                (mode === 'NARRATIVE' && category !== 'OTHER')
+              }
               onClick={() =>
                 void change('POST', {
                   action: 'create',
@@ -194,72 +216,95 @@ export default function ApplicationAnswers({
             >
               <summary>
                 {q.question} —{' '}
-                {q.draft
-                  ? !q.current
-                    ? 'Outdated'
-                    : q.draft.approvedAt
-                      ? 'Approved'
-                      : !q.draft.answerText.trim()
-                        ? 'Needs input'
-                        : 'Draft'
-                  : 'Not prepared'}
+                {q.manualOnly || isManualOnlyQuestion(q.question)
+                  ? 'Manual only'
+                  : q.draft
+                    ? !q.current
+                      ? 'Outdated'
+                      : q.draft.approvedAt
+                        ? 'Approved'
+                        : !q.draft.answerText.trim()
+                          ? 'Needs input'
+                          : 'Draft'
+                    : 'Not prepared'}
               </summary>
               <p>
                 {q.mode === 'MANUAL' ? 'Manual answer' : 'Career narrative'}
+                {q.category && q.category !== 'OTHER'
+                  ? ' · ' + q.category.replaceAll('_', ' ').toLowerCase()
+                  : ''}
                 {q.maxCharacters
                   ? ` — ${q.maxCharacters} characters maximum`
                   : ''}
               </p>
               {q.generationIssue && <p>{q.generationIssue}</p>}
-              {!q.current && (
-                <>
-                  {q.draft && (
-                    <p>
-                      Inputs changed. Previous answer remains visible for
-                      reference; prepare a new version before approval.
-                    </p>
-                  )}
-                  {q.mode === 'NARRATIVE' && (
+              {q.suggestion && (
+                <div className="notice notice-warning">
+                  <strong>
+                    {q.suggestion.amount == null
+                      ? 'Compensation review required'
+                      : `Suggested annual base salary: ${q.suggestion.amount.toLocaleString('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 })}`}
+                  </strong>
+                  <p>
+                    {q.suggestion.message} Nothing is approved automatically.
+                  </p>
+                </div>
+              )}
+              {!q.manualOnly &&
+                !isManualOnlyQuestion(q.question) &&
+                !q.current && (
+                  <>
+                    {!q.manualOnly &&
+                      !isManualOnlyQuestion(q.question) &&
+                      q.draft && (
+                        <p>
+                          Inputs changed. Previous answer remains visible for
+                          reference; prepare a new version before approval.
+                        </p>
+                      )}
+                    {q.mode === 'NARRATIVE' && (
+                      <button
+                        disabled={disabled || !!q.generationIssue}
+                        onClick={() =>
+                          void change('POST', {
+                            action: 'generate',
+                            questionId: q.id,
+                          })
+                        }
+                      >
+                        {q.draft
+                          ? 'Generate current answer (AI)'
+                          : 'Generate answer (AI)'}
+                      </button>
+                    )}{' '}
                     <button
-                      disabled={disabled || !!q.generationIssue}
+                      disabled={disabled}
                       onClick={() =>
                         void change('POST', {
-                          action: 'generate',
+                          action: 'manual',
                           questionId: q.id,
                         })
                       }
                     >
-                      {q.draft
-                        ? 'Generate current answer (AI)'
-                        : 'Generate answer (AI)'}
+                      Start manual draft
                     </button>
-                  )}{' '}
-                  <button
-                    disabled={disabled}
-                    onClick={() =>
-                      void change('POST', {
-                        action: 'manual',
-                        questionId: q.id,
-                      })
-                    }
-                  >
-                    Start manual draft
-                  </button>
-                </>
-              )}
-              {q.draft && (
-                <AnswerEditor
-                  key={`${q.draft.id}:${q.draft.revision}`}
-                  draft={q.draft}
-                  question={q}
-                  disabled={disabled || !q.current}
-                  api={api}
-                  cacheKey={key}
-                  change={(body) => change('PATCH', body)}
-                  perform={perform}
-                  setMessage={setMessage}
-                />
-              )}
+                  </>
+                )}
+              {!q.manualOnly &&
+                !isManualOnlyQuestion(q.question) &&
+                q.draft && (
+                  <AnswerEditor
+                    key={`${q.draft.id}:${q.draft.revision}`}
+                    draft={q.draft}
+                    question={q}
+                    disabled={disabled || !q.current}
+                    api={api}
+                    cacheKey={key}
+                    change={(body) => change('PATCH', body)}
+                    perform={perform}
+                    setMessage={setMessage}
+                  />
+                )}
               <p>
                 {q.historyCount} saved answer version(s). Older versions are
                 retained in the database.
@@ -394,6 +439,20 @@ function AnswerEditor({
           setAcknowledge(false);
         }}
       />
+      {!approved && question.suggestion?.amount != null && (
+        <button
+          type="button"
+          disabled={disabled}
+          onClick={() => {
+            setText(
+              `$${question.suggestion!.amount!.toLocaleString('en-US')}/year (base salary)`
+            );
+            setAcknowledge(false);
+          }}
+        >
+          Use compensation suggestion
+        </button>
+      )}
       <p>
         {text.length}/{max} characters
         {!approved && text !== draft.answerText ? ' — unsaved changes' : ''}
