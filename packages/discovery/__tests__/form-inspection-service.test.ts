@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 const db = vi.hoisted(() => ({
   application: { findFirst: vi.fn() },
+  applicationQuestion: { findMany: vi.fn(), createMany: vi.fn() },
   applicationFormInspection: {
     findUnique: vi.fn(),
     upsert: vi.fn(),
@@ -17,8 +18,14 @@ import {
   processFormInspection,
   saveFormOverrides,
   inspectionStale,
+  importFormQuestions,
+  linkFormQuestions,
 } from '../src/form-inspection-service';
-import type { InspectionResult } from '../src/form-mapping';
+import {
+  INSPECTOR_VERSION,
+  type InspectionResult,
+  type FormField,
+} from '../src/form-mapping';
 const url = 'https://jobs.lever.co/example/id';
 const app = {
   id: 'a',
@@ -29,7 +36,7 @@ const app = {
   jobPosting: { canonicalApplyUrl: url },
 };
 const result: InspectionResult = {
-  version: '2',
+  version: INSPECTOR_VERSION,
   provider: 'LEVER',
   finalUrl: url,
   fields: [],
@@ -127,5 +134,113 @@ describe('form inspection persistence', () => {
         Date.now() + 25 * 60 * 60 * 1000
       )
     ).toBe(true);
+  });
+});
+
+const questionField = (
+  id: string,
+  label: string,
+  patch: Partial<FormField> = {}
+): FormField => ({
+  id: id.repeat(64),
+  label,
+  required: true,
+  kind: 'TEXT',
+  options: [],
+  optionsTruncated: false,
+  existing: false,
+  selected: [],
+  maxLength: 120,
+  locator: {
+    frame: url,
+    ordinal: 0,
+    name: '',
+    elementId: '',
+    autocomplete: '',
+  },
+  ...patch,
+});
+describe('import inspected questions', () => {
+  const a = questionField('a', 'What are your compensation expectations? *');
+  const b = questionField('b', 'Describe your React experience');
+  const c = questionField('c', 'Gender identity');
+  const d = questionField('d', 'Unknown question?', { manualOnly: true });
+  const e = questionField('e', 'Primary Address');
+  const f = questionField('f', 'Phone number');
+  const inventory = { ...result, fields: [a, b, c, d, e, f] };
+  beforeEach(() => {
+    db.applicationFormInspection.findUnique.mockResolvedValue({
+      ...completed,
+      result: inventory,
+    });
+    db.applicationQuestion.findMany.mockResolvedValue([]);
+    db.applicationQuestion.createMany.mockResolvedValue({ count: 1 });
+  });
+  it('links only safe application questions and normalizes markers', () => {
+    expect(
+      linkFormQuestions(inventory, [
+        { id: 'salary', question: 'What are your compensation expectations?' },
+      ])
+    ).toEqual([
+      {
+        fieldId: a.id,
+        questionId: 'salary',
+        ambiguous: false,
+        canUseAI: false,
+      },
+      { fieldId: b.id, questionId: null, ambiguous: false, canUseAI: true },
+    ]);
+  });
+  it('imports selected questions as manual without AI, reuses previous records and limits', async () => {
+    db.applicationQuestion.findMany.mockResolvedValue([
+      { id: 'salary', question: 'What are your compensation expectations?' },
+    ]);
+    expect(
+      await importFormQuestions('a', 'run', 2, [a.id, b.id, b.id])
+    ).toEqual({ created: 1, reused: 1 });
+    expect(db.applicationQuestion.createMany).toHaveBeenCalledWith({
+      data: [
+        {
+          jobPostingId: 'j',
+          profileId: 'primary',
+          question: b.label,
+          mode: 'MANUAL',
+          maxCharacters: 120,
+        },
+      ],
+    });
+    db.applicationQuestion.findMany.mockResolvedValue([
+      { id: 'salary', question: a.label },
+      { id: 'career', question: b.label },
+    ]);
+    db.applicationQuestion.createMany.mockClear();
+    expect(await importFormQuestions('a', 'run', 2, [a.id, b.id])).toEqual({
+      created: 0,
+      reused: 2,
+    });
+    expect(db.applicationQuestion.createMany).not.toHaveBeenCalled();
+  });
+  it.each([c, d, e, f])('rejects non-importable field $label', async (f) => {
+    await expect(
+      importFormQuestions('a', 'run', 2, [f.id])
+    ).rejects.toMatchObject({ status: 422 });
+    expect(db.applicationQuestion.createMany).not.toHaveBeenCalled();
+  });
+  it('rejects stale inspection, unsupported narrative mode and unobserved field IDs', async () => {
+    await expect(
+      importFormQuestions('a', 'run', 1, [a.id])
+    ).rejects.toMatchObject({ status: 409 });
+    await expect(
+      importFormQuestions('a', 'run', 2, [a.id], true)
+    ).rejects.toMatchObject({ status: 422 });
+    await expect(
+      importFormQuestions('a', 'run', 2, ['0'.repeat(64)])
+    ).rejects.toMatchObject({ status: 422 });
+    await expect(
+      importFormQuestions('a', 'run', 2, [b.id], true)
+    ).resolves.toMatchObject({ created: 1 });
+    expect(db.applicationQuestion.createMany).toHaveBeenCalledWith({
+      data: [expect.objectContaining({ mode: 'NARRATIVE' })],
+    });
   });
 });

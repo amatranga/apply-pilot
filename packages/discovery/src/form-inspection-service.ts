@@ -23,13 +23,16 @@ import { isManualOnlyQuestion } from './application-question-policy';
 import { suggestCompensation } from './compensation-suggestion';
 import { loadTailoringContext } from './preparation/tailoring';
 import { loadAnswerContext } from './preparation/application-answers';
-import { ANSWER_VERSION } from './application-answers';
+import { ANSWER_VERSION, requiresManualAnswer } from './application-answers';
 import { TAILORING_VERSION } from './resume-tailoring';
 import {
   INSPECTOR_VERSION,
   InspectionResultSchema,
   OverridesSchema,
   mapFields,
+  isImportableQuestion,
+  normalizeLabel,
+  questionLabel,
   validateOverrides,
   type InspectionResult,
   type Overrides,
@@ -151,6 +154,7 @@ export async function formWorkspace(id: string) {
         canEdit,
         jobUrl: app.jobPosting.canonicalApplyUrl,
         mappings: [],
+        questionLinks: [] as QuestionLink[],
         overrides: {} as Overrides,
       };
     const result = InspectionResultSchema.safeParse(row.result);
@@ -176,7 +180,14 @@ export async function formWorkspace(id: string) {
     const mappings = valid
       ? mapFields(valid.fields, await getSources(db, app), saved)
       : [];
+    const questions = valid
+      ? await db.applicationQuestion.findMany({
+          where: { jobPostingId: app.jobPostingId, profileId: app.profileId },
+          select: { id: true, question: true },
+        })
+      : [];
     return {
+      questionLinks: valid ? linkFormQuestions(valid, questions) : [],
       canEdit,
       jobUrl: app.jobPosting.canonicalApplyUrl,
       inspection: {
@@ -196,6 +207,106 @@ export async function formWorkspace(id: string) {
     };
   });
 }
+export type QuestionLink = {
+  fieldId: string;
+  questionId: string | null;
+  ambiguous: boolean;
+  canUseAI: boolean;
+};
+export function linkFormQuestions(
+  result: InspectionResult,
+  questions: { id: string; question: string }[]
+): QuestionLink[] {
+  return result.fields.filter(isImportableQuestion).map((field) => {
+    const matches = questions.filter(
+      (q) => normalizeLabel(q.question) === normalizeLabel(field.label)
+    );
+    return {
+      fieldId: field.id,
+      questionId: matches.length === 1 ? matches[0].id : null,
+      ambiguous: matches.length > 1,
+      canUseAI: !requiresManualAnswer(field.label),
+    };
+  });
+}
+
+/** Explicit import from the current server-side inspection. Serializable scope
+ * prevents concurrent imports/deletion from duplicating or resurrecting questions. */
+export async function importFormQuestions(
+  id: string,
+  runId: string,
+  revision: number,
+  fieldIds: string[],
+  narrative = false
+) {
+  return transaction(async (db) => {
+    const app = await getApplication(db, id);
+    if (!isEditableApplication(app.status) || app.activeRunId)
+      throw new ApplicationError(409, 'Application is not editable.');
+    const row = await db.applicationFormInspection.findUnique({
+      where: { applicationId: id },
+    });
+    const parsed = InspectionResultSchema.safeParse(row?.result);
+    if (
+      !row ||
+      !parsed.success ||
+      row.runId !== runId ||
+      row.revision !== revision ||
+      inspectionStale(row, parsed.data, app.jobPosting.canonicalApplyUrl)
+    )
+      throw new ApplicationError(
+        409,
+        'Inspection changed or is outdated. Refresh or inspect again.'
+      );
+    const fields = [...new Set(fieldIds)].map((id) =>
+      parsed.data.fields.find((f) => f.id === id)
+    );
+    if (!fields.length || fields.some((f) => !f || !isImportableQuestion(f)))
+      throw new ApplicationError(
+        422,
+        'Selected fields are not importable application questions.'
+      );
+    if (
+      narrative &&
+      (fields.length !== 1 ||
+        fields.some((f) => requiresManualAnswer(f!.label)))
+    )
+      throw new ApplicationError(
+        422,
+        'Only an individually selected career question can use narrative mode.'
+      );
+    const where = { jobPostingId: app.jobPostingId, profileId: app.profileId };
+    const existing = await db.applicationQuestion.findMany({
+      where,
+      select: { id: true, question: true },
+    });
+    const seen = new Set(existing.map((q) => normalizeLabel(q.question)));
+    const additions = [];
+    for (const field of fields) {
+      const f = field!;
+      const question = questionLabel(f.label);
+      const key = normalizeLabel(question);
+      if (!key || seen.has(key)) continue;
+      seen.add(key);
+      additions.push({
+        ...where,
+        question,
+        mode: narrative ? ('NARRATIVE' as const) : ('MANUAL' as const),
+        maxCharacters:
+          f.maxLength === null ? null : Math.min(f.maxLength, 10_000),
+      });
+    }
+    if (existing.length + additions.length > 50)
+      throw new ApplicationError(422, 'Maximum 50 questions per job.');
+    if (additions.length)
+      await db.applicationQuestion.createMany({ data: additions });
+    return {
+      created: additions.length,
+      reused: fields.length - additions.length,
+    };
+  });
+}
+
 export type FormWorkspace = Awaited<ReturnType<typeof formWorkspace>>;
 
 export async function beginFormInspection(id: string, raw: string) {

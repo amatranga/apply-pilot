@@ -12,6 +12,8 @@ import {
 import { aiModel } from './ai';
 import { PROFILE_ID } from './tailoring';
 import { classifyApplicationQuestion } from '../application-question-policy';
+import { WorkAuthorizationsSchema } from '../candidate-profile';
+import { authorizationSuggestion } from '../form-mapping';
 import {
   suggestCompensation,
   salarySuggestionForQuestion,
@@ -81,6 +83,16 @@ export async function loadAnswerContext(
       // Manual declarations are not model inputs. Their validity depends on the
       // question and job, not on changes to unrelated career history or model.
       const narrative = question.mode === 'NARRATIVE';
+      const category = classifyApplicationQuestion(question.question);
+      const authorization =
+        !narrative && ['WORK_AUTHORIZATION', 'SPONSORSHIP'].includes(category);
+      const fact = authorization
+        ? authorizationSuggestion(
+            question.question,
+            WorkAuthorizationsSchema.safeParse(profile.workAuthorizations)
+              .data ?? []
+          )
+        : null;
       const snapshot: AnswerSnapshot = {
         question: {
           question: question.question,
@@ -96,6 +108,16 @@ export async function loadAnswerContext(
           description: narrative ? description.slice(0, 40_000) : '',
         },
         facts: narrative ? facts : [],
+        ...(authorization
+          ? {
+              authorizationSuggestion:
+                fact === null
+                  ? null
+                  : fact
+                    ? ('Yes' as const)
+                    : ('No' as const),
+            }
+          : {}),
         ...(classifyApplicationQuestion(question.question) === 'COMPENSATION'
           ? {
               compensation: salarySuggestionForQuestion(
@@ -133,6 +155,7 @@ export async function loadAnswerContext(
         prompt,
         issue,
         suggestion: snapshot.compensation ?? null,
+        authorizationSuggestion: snapshot.authorizationSuggestion ?? null,
         inputHash: answerInputHash(snapshot, model),
       };
     },

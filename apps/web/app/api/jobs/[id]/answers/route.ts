@@ -102,6 +102,7 @@ export async function GET(request: Request, context: Context) {
         category: classifyApplicationQuestion(question.question),
         manualOnly: false,
         suggestion: ctx.suggestion,
+        authorizationSuggestion: ctx.authorizationSuggestion,
         generationIssue:
           question.mode === 'NARRATIVE' &&
           requiresManualAnswer(question.question)

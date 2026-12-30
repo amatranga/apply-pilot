@@ -15,7 +15,7 @@ import {
   type CompensationSuggestion,
 } from './compensation-suggestion';
 
-export const INSPECTOR_VERSION = '2';
+export const INSPECTOR_VERSION = '3';
 export const MAX_FIELDS = 150;
 export const MAX_OPTIONS = 300;
 export const MAX_VALUE = 10_000;
@@ -117,6 +117,18 @@ export const FormActionSchema = z.discriminatedUnion('action', [
   z.object({ action: z.literal('recover') }).strict(),
   z
     .object({
+      action: z.literal('import-questions'),
+      runId: z.string().min(1).max(100),
+      revision: z.number().int().nonnegative(),
+      fieldIds: z
+        .array(z.string().regex(/^[a-f0-9]{64}$/))
+        .min(1)
+        .max(MAX_FIELDS),
+      narrative: z.boolean().optional(),
+    })
+    .strict(),
+  z
+    .object({
       action: z.literal('save'),
       runId: z.string().min(1).max(100),
       revision: z.number().int().nonnegative(),
@@ -160,6 +172,12 @@ export type FieldMapping = {
   referenceId?: string;
   message: string;
   suggestion?: CompensationSuggestion;
+  /** Semantic answer for review; never a verified external control value. */
+  answerSuggestion?: {
+    text: string;
+    source: 'PROFILE' | 'CAREER' | 'ANSWER';
+    referenceId?: string;
+  };
 };
 
 export function detectProvider(url: string): FormProvider {
@@ -180,6 +198,8 @@ export function detectProvider(url: string): FormProvider {
 // Conservative exact-label matching, not substring guessing.
 export function normalizeLabel(s: string) {
   return s
+    .normalize('NFKC')
+    .replace(/[‘’]/g, "'")
     .toLowerCase()
     .replace(/\(\s*(required|optional)\s*\)/g, '')
     .replace(/[\s*?:!.]+$/g, '')
@@ -335,6 +355,115 @@ function profileKey(field: FormField) {
     null
   );
 }
+function countryFieldKind(field: FormField) {
+  return field.phoneCountry ||
+    /^(?:phone country|phone country code|calling code|dialing code|dialling code|telephone country code|country calling code)$/.test(
+      normalizeLabel(field.label)
+    )
+    ? 'phone'
+    : /^(?:country of residence|residence country|current country)$/.test(
+          normalizeLabel(field.label)
+        )
+      ? 'residence'
+      : null;
+}
+
+/** Import questions, not contact/document fields or ambiguous controls. Optional
+ * questions can be imported explicitly; all imported questions default to manual. */
+export function isImportableQuestion(field: FormField) {
+  if (
+    field.manualOnly ||
+    isManualOnlyQuestion(field.label) ||
+    !['TEXT', 'TEXTAREA', 'NUMBER', 'SELECT', 'RADIO'].includes(field.kind) ||
+    profileKey(field) ||
+    countryFieldKind(field)
+  )
+    return false;
+  const label = normalizeLabel(field.label);
+  if (
+    /^(?:unlabelled field|country|(?:primary|home|street|mailing|email) address|address(?: line [12])?|city|state|zip(?: code)?|postal code|resume|cover letter|phone|email)$/.test(
+      label
+    )
+  )
+    return false;
+  return (
+    classifyApplicationQuestion(field.label) !== 'OTHER' ||
+    /[?]/.test(field.label) ||
+    /^(?:tell us|describe|explain|please (?:describe|explain|confirm|provide|share)|list|additional information|anything else|what|why|how|are you|do you|have you|will you|can you|would you)\b/i.test(
+      label
+    ) ||
+    field.kind === 'TEXTAREA'
+  );
+}
+
+export function questionLabel(label: string) {
+  return label.replace(/\s*\*+\s*$/, '').trim();
+}
+
+/**
+ * A current, approved answer can be attached to a field even if its external
+ * control cannot safely be resolved. This is complete for preparation only;
+ * never promote the underlying mapping to MAPPED or fabricate option values.
+ */
+export function isApprovedAnswerAwaitingControl(mapping?: FieldMapping) {
+  return (
+    mapping?.status === 'REVIEW' &&
+    mapping.source === 'ANSWER' &&
+    mapping.answerSuggestion?.source === 'ANSWER' &&
+    !!mapping.answerSuggestion.referenceId &&
+    !!mapping.answerSuggestion.text.trim()
+  );
+}
+
+export function preparationMappingStatus(
+  mapping: FieldMapping
+): FieldMapping['status'] {
+  return isApprovedAnswerAwaitingControl(mapping) ? 'MAPPED' : mapping.status;
+}
+
+export function summarizeMappingPreparation(
+  fields: FormField[],
+  mappings: FieldMapping[]
+) {
+  const counts = { mapped: 0, attention: 0, approvedUnverified: 0 };
+  for (const field of fields) {
+    const mapping = mappings.find((m) => m.fieldId === field.id);
+    if (!mapping) {
+      counts.attention++;
+      continue;
+    }
+    if (isApprovedAnswerAwaitingControl(mapping)) counts.approvedUnverified++;
+    const status = preparationMappingStatus(mapping);
+    if (status === 'MAPPED') counts.mapped++;
+    else if (
+      status === 'MISSING' ||
+      status === 'REVIEW' ||
+      (status === 'MANUAL_ONLY' && field.required)
+    )
+      counts.attention++;
+  }
+  return counts;
+}
+
+export function formReadiness(
+  result: InspectionResult,
+  mappings: FieldMapping[]
+) {
+  const required = result.fields.filter((f) => f.required);
+  const unresolved = required.filter(
+    (f) => mappings.find((m) => m.fieldId === f.id)?.status !== 'MAPPED'
+  );
+  return {
+    required: required.length,
+    // Includes unresolved external controls even when their answers are approved.
+    unresolved: unresolved.length,
+    approvedUnverified: unresolved.filter((f) =>
+      isApprovedAnswerAwaitingControl(mappings.find((m) => m.fieldId === f.id))
+    ).length,
+    partial: result.partial || !result.fields.length,
+  };
+}
+
 export function mapFields(
   fields: FormField[],
   sources: MappingSources,
@@ -400,16 +529,33 @@ export function mapFields(
     }
     if (field.kind === 'UNSUPPORTED')
       return review('Unsupported custom control; inspect manually.');
-    if (field.optionsUnknown || field.optionsTruncated)
-      return review(
-        'Available choices are unknown or incomplete; handle this field manually.'
-      );
-    if (field.existing && !field.phoneCountry)
-      return review(
-        'Employer form has an existing/default value; verify before replacing it.'
-      );
+    const incomplete =
+      isChoice(field) &&
+      (field.optionsUnknown || field.optionsTruncated || !field.options.length);
+    const existing = field.existing && !field.phoneCountry;
+    const unresolved = (message: string) =>
+      incomplete
+        ? 'Available choices are unknown or incomplete; verify on the employer site.'
+        : existing
+          ? 'Employer form has an existing/default value; verify before replacing it.'
+          : message;
+    const semantic = (
+      text: string,
+      source: 'PROFILE' | 'CAREER' | 'ANSWER',
+      message: string,
+      referenceId?: string
+    ): FieldMapping => ({
+      ...review(unresolved(message)),
+      source,
+      answerSuggestion: {
+        text,
+        source,
+        ...(referenceId ? { referenceId } : {}),
+      },
+    });
     // Approved answers use only one unique exact display label (never a guessed option/value).
     const resolve = (text: string) => {
+      if (incomplete || existing) return null;
       if (isChoice(field)) {
         const matches = field.options.filter(
           (o) => o.value && normalizeLabel(o.label) === normalizeLabel(text)
@@ -434,6 +580,15 @@ export function mapFields(
           'Current explicitly approved job-specific compensation answer. Review before filling.',
           answers[0].id
         );
+      if (answers.length === 1)
+        return semantic(
+          answers[0].text,
+          'ANSWER',
+          'Approved compensation answer needs field-format or option verification.',
+          answers[0].id
+        );
+      if (answers.length > 1)
+        return review('Multiple approved answers match this field.');
       return {
         ...review(
           'Review compensation in Application answers. Profile minimum is not an answer.'
@@ -449,6 +604,7 @@ export function mapFields(
       };
     }
     if (field.kind === 'FILE') {
+      if (existing) return review(unresolved('Verify file manually.'));
       if (
         !/^(resume|résumé|cv|resume\/cv|resume or cv)(?:\s+(?:upload|file))?$/i.test(
           normalizeLabel(field.label)
@@ -464,11 +620,7 @@ export function mapFields(
           )
         : missing('Approve the selected tailored resume first.');
     }
-    if (
-      field.kind === 'CHECKBOX' ||
-      field.kind === 'CHECKBOX_GROUP' ||
-      field.optionsTruncated
-    )
+    if (field.kind === 'CHECKBOX' || field.kind === 'CHECKBOX_GROUP')
       return review('Confirm checkbox or incomplete choices manually.');
     if (answers.length === 1) {
       const values = resolve(answers[0].text);
@@ -479,8 +631,11 @@ export function mapFields(
           'Exact question matches a current approved answer.',
           answers[0].id
         );
-      return review(
-        'Approved answer does not match a uniquely available option or field format.'
+      return semantic(
+        answers[0].text,
+        'ANSWER',
+        'Approved answer does not match a uniquely available option or field format.',
+        answers[0].id
       );
     }
     if (answers.length > 1)
@@ -499,24 +654,21 @@ export function mapFields(
               'Saved country-specific authorization. Review and confirm this mapping.'
             ),
             status: 'REVIEW',
+            answerSuggestion: { text: fact ? 'Yes' : 'No', source: 'PROFILE' },
           }
-        : review(
-            'Confirm country-specific authorization or sponsorship manually.'
-          );
+        : fact !== null
+          ? semantic(
+              fact ? 'Yes' : 'No',
+              'PROFILE',
+              'Saved country-specific answer. Review and confirm in Application answers.'
+            )
+          : review(
+              'Confirm country-specific authorization or sponsorship manually. No unambiguous saved answer.'
+            );
     }
     if (sensitive.test(field.label))
       return review('Sensitive declaration requires explicit manual input.');
-    const countryKind =
-      field.phoneCountry ||
-      /^(?:phone country|phone country code|calling code|dialing code|dialling code|telephone country code|country calling code)$/.test(
-        normalizeLabel(field.label)
-      )
-        ? 'phone'
-        : /^(?:country of residence|residence country|current country)$/.test(
-              normalizeLabel(field.label)
-            )
-          ? 'residence'
-          : null;
+    const countryKind = countryFieldKind(field);
     if (countryKind) {
       const country = countryByCode(
         countryKind === 'phone'
@@ -525,6 +677,17 @@ export function mapFields(
       );
       if (!country)
         return missing('No matching country configured in your profile.');
+      const text =
+        country.name +
+        (countryKind === 'phone' && country.phoneCode
+          ? ' ' + country.phoneCode
+          : '');
+      if (incomplete || existing)
+        return semantic(
+          text,
+          'PROFILE',
+          'Confirm configured country on the employer site.'
+        );
       if (isChoice(field)) {
         const options = countryOptions(field, country, countryKind === 'phone');
         return options.length === 1
@@ -542,8 +705,14 @@ export function mapFields(
                   }
                 : {}),
             }
-          : review('No unique country option matches your configured country.');
+          : semantic(
+              text,
+              'PROFILE',
+              'No unique country option matches your configured country.'
+            );
       }
+      if (countryKind === 'phone' && !country.phoneCode)
+        return review('No calling code is configured for this country.');
       return canText(field)
         ? mapped(
             'PROFILE',
@@ -569,6 +738,12 @@ export function mapFields(
             '.'
         );
       const value = String(raw);
+      if (incomplete || existing)
+        return semantic(
+          value,
+          fromWork || fromEducation ? 'CAREER' : 'PROFILE',
+          'Verify saved value manually.'
+        );
       if (
         key === 'phone' &&
         value.startsWith('+') &&
@@ -587,7 +762,11 @@ export function mapFields(
               [options[0].value],
               'Exact option label matches saved data.'
             )
-          : review('No unique exact option matches the saved value.');
+          : semantic(
+              value,
+              fromWork || fromEducation ? 'CAREER' : 'PROFILE',
+              'No unique exact option matches the saved value.'
+            );
       }
       if (!canText(field)) return review('Review this field manually.');
       const issue = validateManual(field, [value]);
@@ -599,6 +778,7 @@ export function mapFields(
             'Exact field label or autocomplete matches saved data.'
           );
     }
+    if (incomplete || existing) return review(unresolved('Verify manually.'));
     return field.required
       ? missing('No reliable saved mapping.')
       : review('No reliable saved mapping; optional.');
@@ -606,7 +786,7 @@ export function mapFields(
 }
 
 /** Only resolve an explicitly named country; never infer from phone, residence or job location. */
-function authorizationSuggestion(
+export function authorizationSuggestion(
   label: string,
   facts: WorkAuthorization[]
 ): boolean | null {
@@ -646,6 +826,7 @@ function authorizationSuggestion(
     /\b(?:authorized|authorised|eligible|right to work)\b/i.test(label)
   )
     return null;
+  if (now && future && !/\bor\b/i.test(label)) return null;
   if (now && future)
     return row.requiresSponsorshipNow === true ||
       row.requiresSponsorshipInFuture === true

@@ -182,7 +182,7 @@ test('Greenhouse screenshot-derived inventory reads custom options, hidden attac
     <div><label for="country">Country *</label><input role="combobox" id="country" aria-controls="countries" aria-required="true">
     <div id="countries" role="listbox"><div role="option" data-value="us">🇺🇸 United States +1</div><div role="option" data-value="ca">Canada +1</div></div>
     <label for="phone">Phone *</label><input type="tel" id="phone" required></div>
-    <div><p>Resume/CV *</p><input id="resume" name="resume" type="file" hidden required><button type="button">Attach</button></div>
+    <div><p>Resume/CV *</p><input id="resume" name="resume" type="file" hidden><button type="button">Attach</button></div>
     <div><p>Cover Letter</p><input id="cover_letter" name="cover_letter" type="file" hidden><button type="button">Attach</button></div>
     <label for="event">What's one of the best live events you've attended? *</label><input id="event" required>
     <label for="area">Do you currently live in the greater Chicago area? *</label><input id="area" role="combobox" aria-required="true">
@@ -210,6 +210,18 @@ test('Greenhouse screenshot-derived inventory reads custom options, hidden attac
   assert.equal(country.kind, 'SELECT');
   assert.equal(country.options.length, 2);
   assert.equal(result.fields.filter((f) => f.kind === 'FILE').length, 2);
+  assert.equal(
+    result.fields.find((f) => f.kind === 'FILE' && f.label === 'Resume/CV')
+      ?.required,
+    true
+  );
+  assert.equal(
+    result.fields.find((f) => f.kind === 'FILE' && f.label === 'Cover letter')
+      ?.required,
+    false
+  );
+  assert.ok(!result.fields.some((f) => f.label.endsWith('*')));
+
   assert.equal(
     result.fields.find((f) => f.label.includes('greater Chicago'))
       ?.optionsUnknown,
