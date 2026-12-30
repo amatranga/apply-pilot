@@ -6,6 +6,7 @@ const globalQueue = globalThis as unknown as {
   discoveryQueue?: Queue;
   evaluationQueue?: Queue;
   applicationQueue?: Queue;
+  formInspectionQueue?: Queue;
 };
 
 function getRedis() {
@@ -35,4 +36,10 @@ export function getApplicationQueue() {
     'application-preparation',
     { connection: getRedis() }
   ));
+}
+
+export function getFormInspectionQueue() {
+  return (globalQueue.formInspectionQueue ??= new Queue('form-inspection', {
+    connection: getRedis(),
+  }));
 }

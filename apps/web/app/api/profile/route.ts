@@ -24,6 +24,12 @@ export async function GET(request: Request) {
   return NextResponse.json({
     profile: CandidateProfileInputSchema.parse({
       name: profile.name,
+      firstName: profile.firstName,
+      lastName: profile.lastName,
+      email: profile.email,
+      phone: profile.phone,
+      linkedinUrl: profile.linkedinUrl,
+      githubUrl: profile.githubUrl,
       headline: profile.headline,
       location: profile.location,
       yearsOfExperience: profile.yearsOfExperience,

@@ -8,6 +8,8 @@ import {
 import { prisma } from '@applypilot/database';
 import { Queue } from 'bullmq';
 import { processApplication } from '@applypilot/discovery/application-worker';
+import { processFormInspection } from '@applypilot/discovery/form-inspection-service';
+import { inspectApplicationForm } from './form-inspection/inspect';
 import type { PreparationStep } from '@applypilot/discovery/application-workspace';
 
 const redis = new IORedis(process.env.REDIS_URL ?? 'redis://localhost:6379', {
@@ -31,6 +33,21 @@ const applicationWorker = new Worker(
 );
 applicationWorker.on('failed', (job, error) =>
   console.error('Application preparation failed', job?.id, error.message)
+);
+
+const formInspectionWorker = new Worker(
+  'form-inspection',
+  async (job) => {
+    await processFormInspection(
+      job.data.applicationId as string,
+      job.data.runId as string,
+      inspectApplicationForm
+    );
+  },
+  { connection: redis, concurrency: 1 }
+);
+formInspectionWorker.on('failed', (job) =>
+  console.error('Form inspection worker failed', job?.id)
 );
 
 const evaluationQueue = new Queue('evaluation', { connection: redis });
@@ -200,6 +217,7 @@ async function shutdown(signal: string) {
       worker.close(),
       evaluationWorker.close(),
       applicationWorker.close(),
+      formInspectionWorker.close(),
     ]);
 
     console.log('Closing queues...');

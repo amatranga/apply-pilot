@@ -130,6 +130,7 @@ export async function deleteApplication(id: string) {
         409,
         'Preparation is queued or running. Wait for it to finish (or recover an interrupted run) before deleting.'
       );
+    // Inspection rows cascade with the application. Late workers cannot recreate a deleted row.
     const scope = { jobPostingId: app.jobPostingId, profileId: app.profileId };
     // Requirements belong to the posting, not the profile. Do not remove a
     // shared extraction if another profile has an application for this job.

@@ -98,6 +98,12 @@ model CandidateProfile {
   userId            String?  @unique
   name              String
   headline          String?
+  firstName         String?
+  lastName          String?
+  email             String?
+  phone             String?
+  linkedinUrl       String?
+  githubUrl         String?
   location          String?
   yearsOfExperience Int?
   skills            Json
@@ -340,6 +346,7 @@ model Application {
   tasks ApplicationTask[]
   packages ApplicationPackage[]
   events ApplicationEvent[]
+  formInspection ApplicationFormInspection?
   @@unique([profileId, jobPostingId])
   @@index([profileId, status, updatedAt])
 }
@@ -379,4 +386,28 @@ model ApplicationEvent {
   createdAt DateTime @default(now())
   application Application @relation(fields: [applicationId], references: [id], onDelete: Restrict)
   @@index([applicationId, createdAt, id])
+}
+
+enum FormInspectionStatus {
+  QUEUED
+  RUNNING
+  COMPLETED
+  FAILED
+}
+
+model ApplicationFormInspection {
+  applicationId String @id
+  application Application @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  status FormInspectionStatus
+  runId String
+  requestedUrl String
+  jobUrl String?
+  result Json?
+  overrides Json @default("{}")
+  revision Int @default(0)
+  startedAt DateTime?
+  inspectedAt DateTime?
+  completedAt DateTime?
+  error String?
+  updatedAt DateTime @updatedAt
 }

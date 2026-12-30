@@ -3,6 +3,8 @@ export type { JobSourceFilter };
 export const keys = {
   applications: '/api/applications',
   application: (id: string) => `/api/applications/${encodeURIComponent(id)}`,
+  formInspection: (id: string) =>
+    `/api/applications/${encodeURIComponent(id)}/form`,
   profile: '/api/profile',
   searches: '/api/searches',
   runs: (id: string) => `/api/searches/${encodeURIComponent(id)}/runs`,
@@ -16,7 +18,8 @@ export const keys = {
   tailoring: (id: string) => `/api/jobs/${encodeURIComponent(id)}/tailoring`,
 };
 export const isApplications = (key: string) =>
-  key === keys.applications || /^\/api\/applications\/[^/]+$/.test(key);
+  key === keys.applications ||
+  /^\/api\/applications\/[^/]+(?:\/form)?$/.test(key);
 export const isJobs = (key: string) => key.startsWith('/api/jobs?page=');
 export const isRuns = (key: string) =>
   /^\/api\/searches\/[^/]+\/runs$/.test(key);

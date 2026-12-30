@@ -7,6 +7,7 @@ import { useUiState, useSession } from '../../contexts/AppProviders';
 import { useApiCache, useCached } from '../../hooks/useApiCache';
 import { keys, isApplications } from '../../lib/cache-keys';
 import PersistentDetails from '../PersistentDetails';
+import ApplicationFormInspection from './ApplicationFormInspection';
 import JobMetadata from '../discover/JobMetadata';
 import CompensationSummary from '../discover/CompensationSummary';
 import MatchBreakdown from '../discover/MatchBreakdown';
@@ -107,6 +108,7 @@ export default function ApplicationWorkspace({ id }: { id: string }) {
           await api.invalidate(
             (k) =>
               k === keys.applications ||
+              k === keys.formInspection(id) ||
               k === keys.requirements(next.application.jobPostingId) ||
               k === keys.tailoring(next.application.jobPostingId) ||
               k === keys.answers(next.application.jobPostingId) ||
@@ -138,6 +140,7 @@ export default function ApplicationWorkspace({ id }: { id: string }) {
       await api.invalidate(
         (k) =>
           k === keys.applications ||
+          k === keys.formInspection(id) ||
           (action.action === 'prepare' &&
             (k === keys.requirements(next.application.jobPostingId) ||
               k === keys.tailoring(next.application.jobPostingId) ||
@@ -625,6 +628,12 @@ export default function ApplicationWorkspace({ id }: { id: string }) {
               </p>
             )}
           </section>
+          <ApplicationFormInspection
+            id={id}
+            token={token}
+            jobUrl={job.canonicalApplyUrl}
+            editable={canEdit && !busy && !dirty && !cached?.stale}
+          />
           <section className="panel">
             <h2>Review and approve</h2>
             {review.blockers.length > 0 ? (

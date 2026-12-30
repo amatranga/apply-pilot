@@ -82,6 +82,7 @@ export default function Applications() {
       keys.tailoring(jobPostingId),
       keys.answers(jobPostingId),
       keys.skillGaps(jobPostingId),
+      keys.formInspection(id),
     ];
     // An in-flight direct preparation action from this session could otherwise
     // race with destruction. Server-side checks also cover other sessions.
@@ -342,9 +343,9 @@ export default function Applications() {
             </p>
             <p>
               This permanently deletes the workspace, preparation history,
-              approval packages, tailored resumes, questions and answers, and
-              saved evaluation and requirements for this job. Unsaved drafts
-              will also be cleared.
+              approval packages, form inspections and mappings, tailored
+              resumes, questions and answers, and saved evaluation and
+              requirements for this job. Unsaved drafts will also be cleared.
             </p>
             <p className="muted small">
               The original job, master resumes and career history stay intact.

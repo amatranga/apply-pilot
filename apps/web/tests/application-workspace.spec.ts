@@ -130,6 +130,81 @@ test('application workspace preserves drafts, prepares with consent, reviews and
     approvedAt: string;
     inputHash: string;
   }> = [];
+  let formReads = 0;
+  let formInspectCalls = 0;
+  let formSaveCalls = 0;
+  let inspectionState: 'QUEUED' | 'COMPLETED' | null = null;
+  const fieldId = 'a'.repeat(64);
+  let formRevision = 0;
+  let formOverrides: Record<string, { mode: string; values: string[] }> = {};
+  const formDetail = () => ({
+    canEdit: true,
+    jobUrl: job.canonicalApplyUrl,
+    inspection: inspectionState
+      ? {
+          status: inspectionState,
+          runId: 'form-run',
+          requestedUrl: job.canonicalApplyUrl,
+          revision: formRevision,
+          stale: inspectionState !== 'COMPLETED',
+          error: null,
+          inspectedAt:
+            inspectionState === 'COMPLETED' ? new Date().toISOString() : null,
+          result:
+            inspectionState === 'COMPLETED'
+              ? {
+                  version: '1',
+                  provider: 'GENERIC',
+                  finalUrl: job.canonicalApplyUrl,
+                  partial: false,
+                  warnings: [],
+                  controls: [{ label: 'Submit application', kind: 'SUBMIT' }],
+                  fields: [
+                    {
+                      id: fieldId,
+                      label: 'Phone number',
+                      kind: 'PHONE',
+                      required: true,
+                      options: [],
+                      optionsTruncated: false,
+                      existing: false,
+                      selected: [],
+                      maxLength: null,
+                      locator: {
+                        frame: job.canonicalApplyUrl,
+                        ordinal: 0,
+                        name: 'phone',
+                        elementId: 'phone',
+                        autocomplete: 'tel',
+                      },
+                    },
+                  ],
+                }
+              : null,
+        }
+      : null,
+    overrides: formOverrides,
+    mappings:
+      inspectionState === 'COMPLETED'
+        ? [
+            formOverrides[fieldId]
+              ? {
+                  fieldId,
+                  status: 'MAPPED',
+                  source: 'MANUAL',
+                  values: formOverrides[fieldId].values,
+                  message: 'User-saved mapping.',
+                }
+              : {
+                  fieldId,
+                  status: 'MISSING',
+                  source: null,
+                  values: [],
+                  message: 'No unambiguous saved profile value.',
+                },
+          ]
+        : [],
+  });
   const snapshot = {
     candidate: { name: 'Example Candidate', headline: 'Software Engineer' },
     resume: { text: 'Example Candidate\nBuilt React products.' },
@@ -243,6 +318,30 @@ test('application workspace preserves drafts, prepares with consent, reviews and
             : [],
         },
       });
+    if (path === '/api/applications/app1/form') {
+      if (method === 'GET') {
+        formReads++;
+        if (inspectionState === 'QUEUED') {
+          inspectionState = 'COMPLETED';
+          formRevision++;
+        }
+      } else {
+        const payload = route.request().postDataJSON();
+        if (payload.action === 'inspect') {
+          expect(payload.acknowledge).toBe(true);
+          expect(payload.url).toBe(job.canonicalApplyUrl);
+          formInspectCalls++;
+          inspectionState = 'QUEUED';
+        } else if (payload.action === 'save') {
+          expect(payload.runId).toBe('form-run');
+          expect(payload.revision).toBe(formRevision);
+          formSaveCalls++;
+          formOverrides = payload.overrides;
+          formRevision++;
+        }
+      }
+      return route.fulfill({ json: formDetail() });
+    }
     if (path === '/api/applications/app1') {
       if (method === 'GET') {
         loads++;
@@ -360,6 +459,53 @@ test('application workspace preserves drafts, prepares with consent, reviews and
   );
   expect(loads).toBe(1);
   await page.getByRole('button', { name: 'Save application details' }).click();
+  const form = page.getByRole('region', {
+    name: 'Application form inspection',
+  });
+  await form.getByRole('button', { name: 'Load inspection' }).click();
+  await expect(form.getByText('No saved inspection yet.')).toBeVisible();
+  await form.getByRole('button', { name: 'Inspect application form' }).click();
+  const inspectDialog = page.getByRole('dialog', {
+    name: 'Inspect application form?',
+  });
+  await expect(inspectDialog).toBeVisible();
+  await page.mouse.click(5, 5);
+  await expect(inspectDialog).not.toBeVisible();
+  expect(formInspectCalls).toBe(0);
+  await form.getByRole('button', { name: 'Inspect application form' }).click();
+  await inspectDialog
+    .getByRole('button', { name: 'Inspect form', exact: true })
+    .click();
+  await expect(form.getByText('Completed', { exact: true })).toBeVisible({
+    timeout: 10000,
+  });
+  await expect(form.getByText('Phone number *')).toBeVisible();
+  await form.getByLabel('Mapping for Phone number').selectOption('manual');
+  await form.getByLabel('Value for Phone number').fill('312-555-0100');
+  const formReadsBefore = formReads;
+  await page
+    .getByRole('navigation')
+    .getByRole('link', { name: 'Applications' })
+    .click();
+  await page.getByRole('link', { name: 'Open workspace' }).click();
+  await expect(form.getByLabel('Value for Phone number')).toHaveValue(
+    '312-555-0100'
+  );
+  expect(formReads).toBe(formReadsBefore);
+  await form.getByRole('button', { name: 'Save mappings' }).click();
+  await expect(
+    form.getByText('Field mappings saved.', { exact: true })
+  ).toBeVisible();
+  expect(formSaveCalls).toBe(1);
+  expect(formOverrides[fieldId]).toEqual({
+    mode: 'manual',
+    values: ['312-555-0100'],
+  });
+  await form.getByRole('button', { name: 'Refresh inspection' }).click();
+  await expect(
+    form.getByText('User-saved mapping.', { exact: false })
+  ).toBeVisible();
+  expect(formInspectCalls).toBe(1);
   const prepare = page.getByRole('button', {
     name: 'Prepare application materials',
     exact: true,
