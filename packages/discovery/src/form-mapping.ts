@@ -162,12 +162,20 @@ export type MappingSources = {
     fieldOfStudy: string;
   } | null;
   resume: { id: string; label: string } | null;
+  coverLetter?: { id: string; text: string; label: string } | null;
   answers: { question: string; text: string; id: string }[];
 };
 export type FieldMapping = {
   fieldId: string;
   status: 'MAPPED' | 'MISSING' | 'REVIEW' | 'SKIPPED' | 'MANUAL_ONLY';
-  source: 'PROFILE' | 'CAREER' | 'RESUME' | 'ANSWER' | 'MANUAL' | null;
+  source:
+    | 'PROFILE'
+    | 'CAREER'
+    | 'RESUME'
+    | 'COVER_LETTER'
+    | 'ANSWER'
+    | 'MANUAL'
+    | null;
   values: string[];
   referenceId?: string;
   message: string;
@@ -224,6 +232,8 @@ export function validateManual(
     return 'Manual only — complete directly on the employer site.';
   if (classifyApplicationQuestion(field.label) === 'COMPENSATION')
     return 'Review and approve compensation in Application answers for this job.';
+  if (isCoverLetterField(field))
+    return 'Review and approve the cover letter in Application materials.';
   if (field.kind === 'FILE' || field.kind === 'UNSUPPORTED')
     return 'This field requires manual handling on the employer site.';
   if (!values.length || values.some((v) => !v.trim() || v.length > MAX_VALUE))
@@ -370,13 +380,19 @@ function countryFieldKind(field: FormField) {
 
 /** Import questions, not contact/document fields or ambiguous controls. Optional
  * questions can be imported explicitly; all imported questions default to manual. */
+export function isCoverLetterField(field: FormField) {
+  return /^(?:cover letter|covering letter)(?: (?:upload|file|text))?$/.test(
+    normalizeLabel(field.label)
+  );
+}
 export function isImportableQuestion(field: FormField) {
   if (
     field.manualOnly ||
     isManualOnlyQuestion(field.label) ||
     !['TEXT', 'TEXTAREA', 'NUMBER', 'SELECT', 'RADIO'].includes(field.kind) ||
     profileKey(field) ||
-    countryFieldKind(field)
+    countryFieldKind(field) ||
+    isCoverLetterField(field)
   )
     return false;
   const label = normalizeLabel(field.label);
@@ -521,7 +537,11 @@ export function mapFields(
           ? 'Required field skipped; needs attention.'
           : 'Optional field skipped.',
       };
-    if (override?.mode === 'manual' && category !== 'COMPENSATION') {
+    if (
+      override?.mode === 'manual' &&
+      category !== 'COMPENSATION' &&
+      !isCoverLetterField(field)
+    ) {
       const issue = validateManual(field, override.values);
       return issue
         ? review(issue)
@@ -602,6 +622,37 @@ export function mapFields(
             }
           : {}),
       };
+    }
+    if (isCoverLetterField(field)) {
+      if (existing)
+        return review(
+          'Employer form already contains a value; verify before replacing it.'
+        );
+      if (!sources.coverLetter)
+        return field.required
+          ? missing('Approve a current cover letter in Application materials.')
+          : review('Optional cover letter; prepare one or skip this field.');
+      if (field.kind === 'FILE')
+        return mapped(
+          'COVER_LETTER',
+          [sources.coverLetter.label],
+          'Current approved cover letter (reference only; no file uploaded).',
+          sources.coverLetter.id
+        );
+      if (['TEXT', 'TEXTAREA'].includes(field.kind)) {
+        const issue = validateManual({ ...field, label: 'Approved document' }, [
+          sources.coverLetter.text,
+        ]);
+        return issue
+          ? review(issue)
+          : mapped(
+              'COVER_LETTER',
+              [sources.coverLetter.text],
+              'Current approved cover letter (no field filled).',
+              sources.coverLetter.id
+            );
+      }
+      return review('Confirm cover letter control manually.');
     }
     if (field.kind === 'FILE') {
       if (existing) return review(unresolved('Verify file manually.'));

@@ -32,6 +32,8 @@ import {
   type PreparationStep,
 } from './application-workspace';
 import { createHash } from 'node:crypto';
+import { approvedLetter, coverLetterState } from './preparation/cover-letter';
+import { isCoverLetterPending } from './cover-letter';
 
 export class ApplicationError extends Error {
   constructor(
@@ -143,6 +145,9 @@ export async function deleteApplication(id: string) {
     await db.applicationPackage.deleteMany({ where: { applicationId: id } });
     await db.applicationEvent.deleteMany({ where: { applicationId: id } });
     await db.applicationTask.deleteMany({ where: { applicationId: id } });
+    await db.applicationCoverLetter.deleteMany({
+      where: { applicationId: id },
+    });
     await db.applicationQuestion.deleteMany({ where: scope });
     await db.tailoredResume.deleteMany({ where: scope });
     await db.jobEvaluation.deleteMany({ where: scope });
@@ -337,6 +342,16 @@ async function inspectReview(
     warnings.push(
       'No application questions recorded. Verify the external form before filing.'
     );
+  const coverLetter = await coverLetterState(db, app);
+  if (coverLetter.draft && !coverLetter.approved)
+    blockers.push(
+      isCoverLetterPending(coverLetter.draft.generationStatus)
+        ? 'Cover letter generation is in progress.'
+        : coverLetter.current
+          ? 'Approve or remove the cover letter.'
+          : 'Cover letter inputs changed. Remove the stale draft and prepare a current letter if needed.'
+    );
+  const letter = approvedLetter(coverLetter);
   const snapshot =
     blockers.length === 0 && resume && requirementsCurrent
       ? {
@@ -352,6 +367,7 @@ async function inspectReview(
           },
           resume,
           answers,
+          ...(letter ? { coverLetter: letter } : {}),
           warnings,
         }
       : null;
@@ -370,6 +386,7 @@ async function inspectReview(
     resumeCurrent,
     resumeApproved: !!resume,
     questionStates,
+    coverLetter,
     snapshot,
     inputHash: snapshot ? packageFingerprint(snapshot) : null,
   };

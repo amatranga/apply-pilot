@@ -16,7 +16,11 @@
     "./form-inspection-service": "./src/form-inspection-service.ts",
     "./countries": "./src/countries.ts",
     "./application-question-policy": "./src/application-question-policy.ts",
-    "./compensation-suggestion": "./src/compensation-suggestion.ts"
+    "./compensation-suggestion": "./src/compensation-suggestion.ts",
+    "./cover-letter": "./src/cover-letter.ts",
+    "./cover-letter-service": "./src/cover-letter-service.ts",
+    "./background-job-status": "./src/background-job-status.ts",
+    "./background-job-service": "./src/background-job-service.ts"
   },
   "scripts": {
     "test": "vitest run"

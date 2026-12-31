@@ -1522,3 +1522,11 @@ p[role='status']:not(:empty) {
     order: 2;
   }
 }
+
+.cover-letter-editor {
+  min-height: 18rem;
+  width: 100%;
+  line-height: 1.6;
+  padding: 0.85rem;
+  resize: vertical;
+}

@@ -5,9 +5,11 @@ import { useEffect } from 'react';
 import useApiToken from '../../hooks/useApiToken';
 import { useUiState, useSession } from '../../contexts/AppProviders';
 import { useApiCache, useCached } from '../../hooks/useApiCache';
+import { useJobPolling } from '../../hooks/useJobPolling';
 import { keys, isApplications } from '../../lib/cache-keys';
 import PersistentDetails from '../PersistentDetails';
 import ApplicationFormInspection from './ApplicationFormInspection';
+import CoverLetterEditor from './CoverLetterEditor';
 import JobMetadata from '../discover/JobMetadata';
 import CompensationSummary from '../discover/CompensationSummary';
 import MatchBreakdown from '../discover/MatchBreakdown';
@@ -59,6 +61,7 @@ export default function ApplicationWorkspace({ id }: { id: string }) {
   const app = data?.application;
   const active = app?.activeRunId;
   const [busy, setBusy] = useUiState(key + ':busy', false);
+  const [letterBusy] = useUiState(key + ':cover-letter:busy', false);
   const [error, setError] = useUiState(key + ':error', '');
   const [draft, setDraft] = useUiState<Settings | null>(
     key + ':settings',
@@ -101,37 +104,27 @@ export default function ApplicationWorkspace({ id }: { id: string }) {
     void refresh();
     // request identity is token + application, not render-time callback identity
   }, [id, token, !!cached]);
-  useEffect(() => {
-    if (!token || !active) return;
-    let cancelled = false;
-    let timer: ReturnType<typeof setTimeout>;
-    const poll = async () => {
-      try {
-        const next = await api.load<ApplicationDetail>(key);
-        if (cancelled) return;
-        if (!next.application.activeRunId) {
-          await api.invalidate(
-            (k) =>
-              k === keys.applications ||
-              k === keys.formInspection(id) ||
-              k === keys.requirements(next.application.jobPostingId) ||
-              k === keys.tailoring(next.application.jobPostingId) ||
-              k === keys.answers(next.application.jobPostingId) ||
-              k === keys.skillGaps(next.application.jobPostingId)
-          );
-          return;
-        }
-      } catch (e) {
-        if (!cancelled) setError('Unable to refresh preparation: ' + String(e));
-      }
-      if (!cancelled) timer = setTimeout(() => void poll(), 2500);
-    };
-    timer = setTimeout(() => void poll(), 2500);
-    return () => {
-      cancelled = true;
-      clearTimeout(timer);
-    };
-  }, [id, token, active]);
+  const preparationPolling = useJobPolling({
+    enabled: !!active && !busy,
+    runId: active,
+    statusUrl: keys.backgroundStatus(id, 'preparation'),
+    onSettled: async (_status, signal) => {
+      const next = await api.load<ApplicationDetail>(key, () =>
+        api.request(key, { signal })
+      );
+      if (next.application.activeRunId === active) return false;
+      await api.invalidate(
+        (k) =>
+          k === keys.applications ||
+          k === keys.formInspection(id) ||
+          k === keys.requirements(next.application.jobPostingId) ||
+          k === keys.tailoring(next.application.jobPostingId) ||
+          k === keys.answers(next.application.jobPostingId) ||
+          k === keys.skillGaps(next.application.jobPostingId)
+      );
+      return true;
+    },
+  });
 
   async function act(action: ApplicationAction) {
     setBusy(true);
@@ -240,6 +233,7 @@ export default function ApplicationWorkspace({ id }: { id: string }) {
     !dirty &&
     !cached?.stale &&
     !busy &&
+    !letterBusy &&
     !!review.inputHash &&
     !review.blockers.length &&
     ackHash === review.inputHash;
@@ -270,6 +264,14 @@ export default function ApplicationWorkspace({ id }: { id: string }) {
         review.questionStates.length > 0 &&
         review.questionStates.every((q) => q.approved),
     },
+    ...(review.coverLetter?.draft
+      ? [
+          {
+            name: 'Current cover letter approved',
+            done: review.coverLetter.approved,
+          },
+        ]
+      : []),
     {
       name: 'Application package approved',
       done:
@@ -537,9 +539,17 @@ export default function ApplicationWorkspace({ id }: { id: string }) {
                 </span>
               )}
             </div>
+            {preparationPolling.error && (
+              <p role="alert">
+                Unable to refresh preparation: {preparationPolling.error}
+              </p>
+            )}
             <ul className="application-task-list">
               {order.map((step) => {
-                const task = data.tasks.find((t) => t.key === step);
+                const task =
+                  preparationPolling.progress?.tasks?.find(
+                    (t) => t.key === step
+                  ) ?? data.tasks.find((t) => t.key === step);
                 return (
                   <li key={step}>
                     <div>
@@ -686,6 +696,13 @@ export default function ApplicationWorkspace({ id }: { id: string }) {
                 is idle. Previously approved packages remain in version history.
               </p>
             )}
+            <CoverLetterEditor
+              id={id}
+              state={review.coverLetter}
+              editable={canEdit && !busy && !dirty}
+              resumeApproved={review.resumeApproved}
+              stale={!!cached?.stale}
+            />
           </section>
           <ApplicationFormInspection
             id={id}
@@ -728,6 +745,14 @@ export default function ApplicationWorkspace({ id }: { id: string }) {
                     <div className="document-preview" tabIndex={0}>
                       {review.snapshot.resume.text}
                     </div>
+                    {review.snapshot.coverLetter && (
+                      <>
+                        <h3>Approved cover letter</h3>
+                        <div className="document-preview" tabIndex={0}>
+                          {review.snapshot.coverLetter.text}
+                        </div>
+                      </>
+                    )}
                     <h3>Approved answers ({review.snapshot.answers.length})</h3>
                     {review.snapshot.answers.map((a) => (
                       <div className="record-item" key={a.questionId}>
@@ -760,8 +785,9 @@ export default function ApplicationWorkspace({ id }: { id: string }) {
                             )
                           }
                         />
-                        I reviewed the current resume, answers, job details and
-                        warnings and approve this exact package.
+                        {review.snapshot.coverLetter
+                          ? 'I reviewed the current resume, cover letter, answers, job details and warnings and approve this exact package.'
+                          : 'I reviewed the current resume, answers, job details and warnings and approve this exact package.'}
                       </label>
                       <button
                         className="button-primary"

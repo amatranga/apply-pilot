@@ -1,8 +1,9 @@
 'use client';
 
-import { useEffect } from 'react';
 import { useUiState, useSession } from '../../contexts/AppProviders';
 import { useApiCache, useCached } from '../../hooks/useApiCache';
+import { useJobPolling } from '../../hooks/useJobPolling';
+import { isJobPending } from '@applypilot/discovery/background-job-status';
 import { keys } from '../../lib/cache-keys';
 import type {
   FormWorkspace,
@@ -10,6 +11,7 @@ import type {
 } from '@applypilot/discovery/form-inspection-service';
 import {
   questionLabel,
+  isCoverLetterField,
   isApprovedAnswerAwaitingControl,
   preparationMappingStatus,
   summarizeMappingPreparation,
@@ -75,7 +77,9 @@ function MappingRow({
     displayStatus === 'MAPPED' && mapping?.source === 'ANSWER';
   const compensation =
     classifyApplicationQuestion(field.label) === 'COMPENSATION';
-  const manual = !manualOnly && !compensation && override?.mode === 'manual';
+  const coverLetter = isCoverLetterField(field);
+  const manual =
+    !manualOnly && !compensation && !coverLetter && override?.mode === 'manual';
   const values = manual ? override.values : [''];
   const choices = [
     'SELECT',
@@ -87,6 +91,7 @@ function MappingRow({
   const supported =
     !manualOnly &&
     !compensation &&
+    !coverLetter &&
     !['FILE', 'UNSUPPORTED'].includes(field.kind) &&
     !field.optionsTruncated &&
     !field.optionsUnknown;
@@ -174,7 +179,11 @@ function MappingRow({
               )}
               {mapping.values.length > 0 && !mapping.answerSuggestion && (
                 <p className="mapping-value">
-                  {displayValues(field, mapping.values)}
+                  {mapping.source === 'COVER_LETTER' && field.kind !== 'FILE'
+                    ? 'Approved cover letter (' +
+                      mapping.values[0].length.toLocaleString() +
+                      ' characters)'
+                    : displayValues(field, mapping.values)}
                 </p>
               )}
               {mapping.suggestion && (
@@ -239,7 +248,11 @@ function MappingRow({
               Mapping for {field.label}
               <select
                 disabled={disabled}
-                value={override?.mode ?? 'auto'}
+                value={
+                  coverLetter && override?.mode === 'manual'
+                    ? 'auto'
+                    : (override?.mode ?? 'auto')
+                }
                 onChange={(e) => {
                   if (e.target.value === 'auto') change();
                   else if (e.target.value === 'skip') change({ mode: 'skip' });
@@ -448,33 +461,26 @@ export default function ApplicationFormInspection({
       setBusy(false);
     }
   }
-  useEffect(() => {
-    if (!token || !pending) return;
-    let stopped = false;
-    let timer: ReturnType<typeof setTimeout>;
-    const poll = async () => {
-      try {
-        const next = await api.load<FormWorkspace>(key);
-        if (stopped) return;
-        if (!['QUEUED', 'RUNNING'].includes(next.inspection?.status ?? '')) {
-          setMessage(
-            next.inspection?.status === 'COMPLETED'
-              ? 'Inspection completed.'
-              : ''
-          );
-          return;
-        }
-      } catch (e) {
-        if (!stopped) setError('Unable to refresh inspection: ' + String(e));
-      }
-      if (!stopped) timer = setTimeout(() => void poll(), 2500);
-    };
-    timer = setTimeout(() => void poll(), 2500);
-    return () => {
-      stopped = true;
-      clearTimeout(timer);
-    };
-  }, [key, token, pending, inspection?.runId]);
+  const polling = useJobPolling({
+    enabled: !!pending && !busy,
+    runId: inspection?.runId,
+    statusUrl: keys.backgroundStatus(id, 'form'),
+    onSettled: async (_status, signal) => {
+      const next = await api.load<FormWorkspace>(key, () =>
+        api.request(key, { signal })
+      );
+      if (
+        next.inspection?.runId === inspection?.runId &&
+        isJobPending(next.inspection?.status)
+      )
+        return false;
+      setMessage(
+        next.inspection?.status === 'COMPLETED' ? 'Inspection completed.' : ''
+      );
+      return true;
+    },
+  });
+  const displayStatus = polling.progress?.status ?? inspection?.status;
   function importQuestions(fieldIds: string[], narrative = false) {
     if (!inspection || !fieldIds.length || disableMappings) return;
     return action(
@@ -590,9 +596,12 @@ export default function ApplicationFormInspection({
         </div>
       )}
       {error && <p role="alert">{error}</p>}
+      {polling.error && (
+        <p role="alert">Unable to refresh inspection: {polling.error}</p>
+      )}
       {pending ? (
         <p role="status">
-          {inspection?.status === 'QUEUED'
+          {displayStatus === 'QUEUED'
             ? 'Inspection requested. Waiting for the worker.'
             : 'Inspection running.'}
         </p>
@@ -605,8 +614,12 @@ export default function ApplicationFormInspection({
       {inspection && (
         <>
           <div className="form-inspection-status">
-            <span className={'chip ' + statusClass(inspection.status)}>
-              {stateLabel(inspection.status)}
+            <span
+              className={
+                'chip ' + statusClass(displayStatus ?? inspection.status)
+              }
+            >
+              {stateLabel(displayStatus ?? inspection.status)}
             </span>
             {result && (
               <span className="chip">{stateLabel(result.provider)}</span>

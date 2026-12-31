@@ -5,6 +5,10 @@ export const keys = {
   application: (id: string) => `/api/applications/${encodeURIComponent(id)}`,
   formInspection: (id: string) =>
     `/api/applications/${encodeURIComponent(id)}/form`,
+  backgroundStatus: (
+    id: string,
+    kind: 'cover-letter' | 'form' | 'preparation'
+  ) => `/api/applications/${encodeURIComponent(id)}/${kind}/status`,
   profile: '/api/profile',
   searches: '/api/searches',
   runs: (id: string) => `/api/searches/${encodeURIComponent(id)}/runs`,

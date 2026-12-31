@@ -33,6 +33,15 @@ import { prepareResume } from '../src/preparation/generate-resume';
 import { prepareAnswer } from '../src/preparation/generate-answer';
 import { TAILORING_VERSION } from '../src/resume-tailoring';
 import { ANSWER_VERSION } from '../src/application-answers';
+import {
+  changeCoverLetter,
+  beginCoverLetterGeneration,
+  processCoverLetterGeneration,
+  failCoverLetterGeneration,
+  activeCoverLetterRun,
+} from '../src/cover-letter-service';
+import { loadCoverLetterContext } from '../src/preparation/cover-letter';
+import type { ApplicationCoverLetter } from '@applypilot/database';
 
 const now = new Date('2026-12-23T18:00:00Z');
 const description = 'Experience with React required.';
@@ -181,6 +190,7 @@ type TaskWhere = {
 };
 type TaskData = Record<string, unknown> & { attempts?: { increment: number } };
 
+let letter: ApplicationCoverLetter | null;
 let app: ApplicationRow,
   draft: TailoredResumeRow,
   answer: ApplicationAnswerRow,
@@ -221,6 +231,7 @@ beforeEach(async () => {
   tasks = [];
   packages = [];
   events = [];
+  letter = null;
   const taskWhere = (where: TaskWhere, t: ApplicationTaskRow) =>
     t.runId === where.runId &&
     (!where.key || where.key === t.key) &&
@@ -271,6 +282,52 @@ beforeEach(async () => {
           return { count: 1 };
         }
       ),
+    },
+    applicationCoverLetter: {
+      findUnique: vi.fn(async () => (letter ? structuredClone(letter) : null)),
+      create: vi.fn(
+        async ({ data }: { data: Partial<ApplicationCoverLetter> }) => {
+          letter = {
+            id: 'letter',
+            revision: 0,
+            approvedAt: null,
+            createdAt: now,
+            updatedAt: now,
+            ...data,
+          } as ApplicationCoverLetter;
+          return letter;
+        }
+      ),
+      updateMany: vi.fn(
+        async ({
+          where,
+          data,
+        }: {
+          where: Record<string, unknown>;
+          data: Record<string, unknown>;
+        }) => {
+          if (!letter) return { count: 0 };
+          for (const [key, value] of Object.entries(where)) {
+            const actual = letter[key as keyof ApplicationCoverLetter];
+            if (value && typeof value === 'object' && 'in' in value) {
+              if (!(value.in as unknown[]).includes(actual))
+                return { count: 0 };
+            } else if (actual !== value) return { count: 0 };
+          }
+          const revision = data.revision as { increment: number } | undefined;
+          const values = { ...data };
+          delete values.revision;
+          letter = {
+            ...letter,
+            ...values,
+            revision: letter.revision + (revision?.increment ?? 0),
+          } as ApplicationCoverLetter;
+          return { count: 1 };
+        }
+      ),
+      delete: vi.fn(async () => {
+        letter = null;
+      }),
     },
     jobPosting: { findUnique: vi.fn(async () => ({ ...job, requirements })) },
     candidateProfile: { findUnique: vi.fn(async () => profile) },
@@ -659,4 +716,453 @@ it('uses the same current score and evidence coverage in the application list an
   expect(detail.review.match.factors.map((factor) => factor.code)).toContain(
     'SKILL_ALIGNMENT'
   );
+});
+
+describe('cover letter lifecycle (mocked Prisma and provider)', () => {
+  it('keeps optional applications unchanged, then creates, approves, packages, reopens and removes a manual letter', async () => {
+    const prior = await applicationDetail('app');
+    expect(prior.review.snapshot).not.toHaveProperty('coverLetter');
+    await changeApplication('app', {
+      action: 'approve',
+      inputHash: prior.review.inputHash!,
+      acknowledge: true,
+    });
+    await changeCoverLetter('app', { action: 'manual' });
+    expect(app.status).toBe('READY_FOR_REVIEW');
+    expect((await applicationDetail('app')).review.blockers).toContain(
+      'Approve or remove the cover letter.'
+    );
+    await expect(
+      changeCoverLetter('app', { action: 'manual' })
+    ).rejects.toMatchObject({ status: 409 });
+    await changeCoverLetter('app', {
+      action: 'save',
+      draftId: 'letter',
+      revision: 0,
+      text: 'Working draft',
+    });
+    await expect(
+      changeCoverLetter('app', {
+        action: 'approve',
+        draftId: 'letter',
+        revision: 0,
+        text: 'Outdated',
+        acknowledge: true,
+      })
+    ).rejects.toMatchObject({ status: 409 });
+    await changeCoverLetter('app', {
+      action: 'approve',
+      draftId: 'letter',
+      revision: 1,
+      text: 'Approved final letter',
+      acknowledge: true,
+    });
+    const detail = await applicationDetail('app');
+    expect(detail.review.coverLetter.approved).toBe(true);
+    expect(detail.review.snapshot?.coverLetter).toMatchObject({
+      text: 'Approved final letter',
+      revision: 2,
+    });
+    await changeApplication('app', {
+      action: 'approve',
+      inputHash: detail.review.inputHash!,
+      acknowledge: true,
+    });
+    await changeCoverLetter('app', {
+      action: 'reopen',
+      draftId: 'letter',
+      revision: 2,
+    });
+    expect(app.status).toBe('READY_FOR_REVIEW');
+    expect((await applicationDetail('app')).review.coverLetter.approved).toBe(
+      false
+    );
+    await changeCoverLetter('app', {
+      action: 'discard',
+      draftId: 'letter',
+      revision: 3,
+      acknowledge: true,
+    });
+    expect((await applicationDetail('app')).review.snapshot).not.toHaveProperty(
+      'coverLetter'
+    );
+    expect(await exportApplication('app', 2)).toMatchObject({
+      historical: true,
+      record: { snapshot: { coverLetter: { text: 'Approved final letter' } } },
+    });
+    expect(await exportApplication('app', 1)).toMatchObject({
+      historical: true,
+    });
+  });
+  it('blocks stale letters and refuses preparation without a current approved resume', async () => {
+    draft.approvedAt = null;
+    await expect(
+      changeCoverLetter('app', { action: 'manual' })
+    ).rejects.toMatchObject({ status: 422 });
+    draft.approvedAt = now;
+    await changeCoverLetter('app', { action: 'manual' });
+    await changeCoverLetter('app', {
+      action: 'approve',
+      draftId: 'letter',
+      revision: 0,
+      text: 'Approved',
+      acknowledge: true,
+    });
+    draft.resumeText = 'Changed approved resume';
+    const detail = await applicationDetail('app');
+    expect(detail.review.coverLetter).toMatchObject({
+      current: false,
+      approved: false,
+    });
+    expect(detail.review.snapshot).toBeNull();
+    await expect(
+      changeCoverLetter('app', {
+        action: 'reopen',
+        draftId: 'letter',
+        revision: 1,
+      })
+    ).rejects.toMatchObject({ status: 409 });
+    await changeCoverLetter('app', {
+      action: 'discard',
+      draftId: 'letter',
+      revision: 1,
+      acknowledge: true,
+    });
+    expect(
+      (await applicationDetail('app')).review.coverLetter.draft
+    ).toBeNull();
+    app.status = 'SUBMITTED';
+    await expect(
+      changeCoverLetter('app', { action: 'manual' })
+    ).rejects.toMatchObject({ status: 409 });
+  });
+  it('generates only on explicit consent, omits header data and saves an unapproved, evidence-grounded draft', async () => {
+    vi.stubEnv('OPENAI_API_KEY', 'fake-test-key');
+    const context = await loadCoverLetterContext(
+      { ...app, jobPosting: job } as never,
+      db as never
+    );
+    if (!context.ok) throw Error(context.error);
+    const fact = context.snapshot.facts.find(
+      (f) => f.text === 'Built React applications.'
+    )!;
+    expect(fact).toBeDefined();
+    const provider = vi.fn(
+      async () =>
+        new Response(
+          JSON.stringify({
+            choices: [
+              {
+                finish_reason: 'stop',
+                message: {
+                  content: JSON.stringify({
+                    segments: [
+                      {
+                        text: 'I built React applications.',
+                        citations: [{ factId: fact.id, quote: fact.text }],
+                      },
+                    ],
+                    gaps: [],
+                  }),
+                },
+              },
+            ],
+            usage: { total_tokens: 100 },
+          })
+        )
+    );
+    vi.stubGlobal('fetch', provider);
+    try {
+      const run = await beginCoverLetterGeneration('app', {
+        action: 'generate',
+        acknowledge: true,
+      });
+      expect(provider).not.toHaveBeenCalled();
+      expect(
+        (await applicationDetail('app')).review.coverLetter.draft
+          ?.generationStatus
+      ).toBe('QUEUED');
+      await expect(
+        changeCoverLetter('app', {
+          action: 'save',
+          draftId: 'letter',
+          revision: 0,
+          text: 'Should not overwrite',
+        })
+      ).rejects.toMatchObject({ status: 409 });
+      await processCoverLetterGeneration('app', run);
+      await processCoverLetterGeneration('app', run); // duplicate delivery is a no-op
+      const view = await applicationDetail('app');
+      expect(view.review.coverLetter).toMatchObject({
+        current: true,
+        approved: false,
+        draft: {
+          text: 'Dear Hiring Team,\n\nI built React applications.\n\nSincerely,\nCandidate',
+          approvedAt: null,
+          generationStatus: 'COMPLETED',
+        },
+      });
+      expect(provider).toHaveBeenCalledOnce();
+      const payload = JSON.parse(
+        (provider.mock.calls[0] as unknown as [string, { body: string }])[1]
+          .body
+      );
+      const source = JSON.parse(payload.messages[1].content);
+      expect(source.job.description).toBe(description);
+      expect(source.resumeBody).not.toContain('Candidate');
+      expect(source).not.toHaveProperty('candidateName');
+      await expect(
+        beginCoverLetterGeneration('app', {
+          action: 'generate',
+          acknowledge: true,
+        })
+      ).rejects.toMatchObject({ status: 409 });
+      expect(provider).toHaveBeenCalledOnce();
+    } finally {
+      vi.unstubAllGlobals();
+      vi.unstubAllEnvs();
+    }
+  });
+});
+
+it('records provider failure and changed inputs without saving generated text; a retry gets a new run', async () => {
+  vi.stubEnv('OPENAI_API_KEY', 'fake-test-key');
+  const provider = vi
+    .fn()
+    .mockResolvedValueOnce(new Response('', { status: 503 }))
+    .mockImplementationOnce(async () => {
+      draft.resumeText = 'Edited while generating';
+      return new Response(
+        JSON.stringify({
+          choices: [
+            {
+              finish_reason: 'stop',
+              message: {
+                content: JSON.stringify({
+                  segments: [],
+                  gaps: ['Missing evidence'],
+                }),
+              },
+            },
+          ],
+        })
+      );
+    });
+  vi.stubGlobal('fetch', provider);
+  try {
+    const run = await beginCoverLetterGeneration('app', {
+      action: 'generate',
+      acknowledge: true,
+    });
+    await processCoverLetterGeneration('app', run);
+    let state = (await applicationDetail('app')).review.coverLetter;
+    expect(state.draft).toMatchObject({
+      generationStatus: 'FAILED',
+      text: '',
+      approvedAt: null,
+    });
+    const second = await beginCoverLetterGeneration('app', {
+      action: 'retry',
+      draftId: state.draft!.id,
+      revision: state.draft!.revision,
+      acknowledge: true,
+    });
+    expect(second).not.toBe(run);
+    await processCoverLetterGeneration('app', run);
+    expect(provider).toHaveBeenCalledTimes(1);
+    await processCoverLetterGeneration('app', second);
+    state = (await applicationDetail('app')).review.coverLetter;
+    expect(state.draft).toMatchObject({
+      generationStatus: 'FAILED',
+      text: '',
+      approvedAt: null,
+    });
+    expect(state.draft?.generationError).toContain('changed during generation');
+    expect(provider).toHaveBeenCalledTimes(2);
+    expect(app.status).toBe('READY_FOR_REVIEW');
+  } finally {
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  }
+});
+
+it('retries the legacy blank draft returned by v0.13.2, retains verified paragraphs and clearly reports omissions', async () => {
+  vi.stubEnv('OPENAI_API_KEY', 'fake-test-key');
+  await changeCoverLetter('app', { action: 'manual' });
+  // Simulate the actual response: empty text, model and a rejected numeric claim, no run metadata.
+  letter = {
+    ...letter!,
+    model: aiModel(),
+    proposal: {
+      segments: [],
+      gaps: [],
+      warnings: ['A numeric claim was not present in the cited evidence.'],
+    },
+    generationStatus: null,
+  };
+  const context = await loadCoverLetterContext(
+    { ...app, jobPosting: job } as never,
+    db as never
+  );
+  if (!context.ok) throw Error(context.error);
+  const fact = context.snapshot.facts.find(
+    (f) => f.text === 'Built React applications.'
+  )!;
+  const raw = {
+    segments: [
+      {
+        text: 'I built React applications.',
+        citations: [{ factId: fact.id, quote: fact.text }],
+      },
+      {
+        text: 'I delivered 90 applications.',
+        citations: [{ factId: fact.id, quote: fact.text }],
+      },
+      {
+        text: 'My experience includes building React applications.',
+        citations: [{ factId: fact.id, quote: fact.text }],
+      },
+    ],
+    gaps: [],
+  };
+  const provider = vi.fn(
+    async () =>
+      new Response(
+        JSON.stringify({
+          choices: [
+            {
+              finish_reason: 'stop',
+              message: { content: JSON.stringify(raw) },
+            },
+          ],
+        })
+      )
+  );
+  vi.stubGlobal('fetch', provider);
+  try {
+    const run = await beginCoverLetterGeneration('app', {
+      action: 'retry',
+      draftId: 'letter',
+      revision: 0,
+      acknowledge: true,
+    });
+    await processCoverLetterGeneration('app', run);
+    const state = (await applicationDetail('app')).review.coverLetter;
+    expect(state.draft?.generationStatus).toBe('COMPLETED');
+    expect(state.draft?.text).toContain('I built React applications.');
+    expect(state.draft?.text).toContain(
+      'My experience includes building React applications.'
+    );
+    expect(state.draft?.text).not.toContain('90 applications');
+    expect(state.draft?.proposal).toMatchObject({
+      warnings: [expect.stringContaining('Paragraph 2 omitted')],
+    });
+    expect(state.approved).toBe(false);
+    await expect(
+      beginCoverLetterGeneration('app', {
+        action: 'retry',
+        draftId: 'letter',
+        revision: state.draft!.revision,
+        acknowledge: true,
+      })
+    ).rejects.toMatchObject({ status: 409 });
+  } finally {
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  }
+});
+
+it('marks a wholly rejected proposal failed, and recovers a lost run without calling the provider', async () => {
+  vi.stubEnv('OPENAI_API_KEY', 'fake-test-key');
+  const provider = vi.fn(
+    async () =>
+      new Response(
+        JSON.stringify({
+          choices: [
+            {
+              finish_reason: 'stop',
+              message: {
+                content: JSON.stringify({
+                  segments: [],
+                  gaps: ['No suitable facts'],
+                }),
+              },
+            },
+          ],
+        })
+      )
+  );
+  vi.stubGlobal('fetch', provider);
+  try {
+    const run = await beginCoverLetterGeneration('app', {
+      action: 'generate',
+      acknowledge: true,
+    });
+    expect(await activeCoverLetterRun('app', 'letter', 0)).toBe(run);
+    await failCoverLetterGeneration('app', run, 'Interrupted');
+    await processCoverLetterGeneration('app', run);
+    expect(provider).not.toHaveBeenCalled();
+    const failed = (await applicationDetail('app')).review.coverLetter.draft!;
+    const retry = await beginCoverLetterGeneration('app', {
+      action: 'retry',
+      draftId: failed.id,
+      revision: failed.revision,
+      acknowledge: true,
+    });
+    await processCoverLetterGeneration('app', retry);
+    const state = (await applicationDetail('app')).review.coverLetter;
+    expect(state.draft).toMatchObject({
+      generationStatus: 'FAILED',
+      text: '',
+      generationError: expect.stringContaining('No generated paragraphs'),
+    });
+    expect(state.approved).toBe(false);
+    await changeCoverLetter('app', {
+      action: 'approve',
+      draftId: state.draft!.id,
+      revision: state.draft!.revision,
+      text: 'My own reviewed cover letter.',
+      acknowledge: true,
+    });
+    expect((await applicationDetail('app')).review.coverLetter.approved).toBe(
+      true
+    );
+  } finally {
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  }
+});
+
+it('does not recreate a deleted application cover letter after a slow generation result', async () => {
+  vi.stubEnv('OPENAI_API_KEY', 'fake-test-key');
+  const provider = vi.fn(async () => {
+    letter = null;
+    return new Response(
+      JSON.stringify({
+        choices: [
+          {
+            finish_reason: 'stop',
+            message: {
+              content: JSON.stringify({
+                segments: [],
+                gaps: ['No suitable facts'],
+              }),
+            },
+          },
+        ],
+      })
+    );
+  });
+  vi.stubGlobal('fetch', provider);
+  try {
+    const run = await beginCoverLetterGeneration('app', {
+      action: 'generate',
+      acknowledge: true,
+    });
+    await processCoverLetterGeneration('app', run);
+    expect(letter).toBeNull();
+  } finally {
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  }
 });

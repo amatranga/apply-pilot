@@ -25,12 +25,14 @@ import { loadTailoringContext } from './preparation/tailoring';
 import { loadAnswerContext } from './preparation/application-answers';
 import { ANSWER_VERSION, requiresManualAnswer } from './application-answers';
 import { TAILORING_VERSION } from './resume-tailoring';
+import { coverLetterState, approvedLetter } from './preparation/cover-letter';
 import {
   INSPECTOR_VERSION,
   InspectionResultSchema,
   OverridesSchema,
   mapFields,
   isImportableQuestion,
+  isCoverLetterField,
   normalizeLabel,
   questionLabel,
   validateOverrides,
@@ -123,6 +125,7 @@ async function getSources(
         });
     }
   }
+  const letter = approvedLetter(await coverLetterState(db, app));
   return {
     profile: {
       ...profile,
@@ -138,6 +141,9 @@ async function getSources(
     currentWork: currentWork.length === 1 ? currentWork[0] : null,
     education: profile.education.length === 1 ? profile.education[0] : null,
     resume,
+    coverLetter: letter
+      ? { id: letter.id, text: letter.text, label: 'Approved cover letter' }
+      : null,
     answers,
   };
 }
@@ -169,7 +175,9 @@ export async function formWorkspace(id: string) {
                 field &&
                 !(
                   override.mode === 'manual' &&
-                  (field.manualOnly || isManualOnlyQuestion(field.label))
+                  (field.manualOnly ||
+                    isManualOnlyQuestion(field.label) ||
+                    isCoverLetterField(field))
                 )
               );
             })
