@@ -344,8 +344,9 @@ export default function Applications() {
             <p>
               This permanently deletes the workspace, preparation history,
               approval packages, form inspections and mappings, tailored
-              resumes, questions and answers, and saved evaluation and
-              requirements for this job. Unsaved drafts will also be cleared.
+              resumes, cover letters, questions and answers, and saved
+              evaluation and requirements for this job. Unsaved drafts will also
+              be cleared.
             </p>
             <p className="muted small">
               The original job, master resumes and career history stay intact.

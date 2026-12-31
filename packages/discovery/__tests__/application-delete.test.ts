@@ -12,6 +12,7 @@ const db = vi.hoisted(() => {
     applicationPackage: deleted(),
     applicationEvent: deleted(),
     applicationTask: deleted(),
+    applicationCoverLetter: deleted(),
     applicationQuestion: deleted(),
     tailoredResume: deleted(),
     jobEvaluation: deleted(),
@@ -66,6 +67,7 @@ describe('permanent application deletion', () => {
       db.applicationPackage,
       db.applicationEvent,
       db.applicationTask,
+      db.applicationCoverLetter,
     ]) {
       expect(table.deleteMany).toHaveBeenCalledWith({
         where: { applicationId: 'app' },

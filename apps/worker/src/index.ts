@@ -9,6 +9,7 @@ import { prisma } from '@applypilot/database';
 import { Queue } from 'bullmq';
 import { processApplication } from '@applypilot/discovery/application-worker';
 import { processFormInspection } from '@applypilot/discovery/form-inspection-service';
+import { processCoverLetterGeneration } from '@applypilot/discovery/cover-letter-service';
 import { inspectApplicationForm } from './form-inspection/inspect';
 import type { PreparationStep } from '@applypilot/discovery/application-workspace';
 
@@ -48,6 +49,20 @@ const formInspectionWorker = new Worker(
 );
 formInspectionWorker.on('failed', (job) =>
   console.error('Form inspection worker failed', job?.id)
+);
+
+const coverLetterWorker = new Worker(
+  'cover-letter-generation',
+  async (job) => {
+    await processCoverLetterGeneration(
+      job.data.applicationId as string,
+      job.data.runId as string
+    );
+  },
+  { connection: redis, concurrency: 1 }
+);
+coverLetterWorker.on('failed', (job, error) =>
+  console.error('Cover letter worker failed', job?.id, error.name)
 );
 
 const evaluationQueue = new Queue('evaluation', { connection: redis });
@@ -218,6 +233,7 @@ async function shutdown(signal: string) {
       evaluationWorker.close(),
       applicationWorker.close(),
       formInspectionWorker.close(),
+      coverLetterWorker.close(),
     ]);
 
     console.log('Closing queues...');

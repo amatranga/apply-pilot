@@ -3,6 +3,7 @@ import { expect, test } from '@playwright/test';
 test('application workspace preserves drafts, prepares with consent, reviews and tracks a versioned package', async ({
   page,
 }) => {
+  test.setTimeout(90_000);
   const time = '2026-12-23T18:00:00Z';
   const job = {
     id: 'job1',
@@ -116,8 +117,34 @@ test('application workspace preserves drafts, prepares with consent, reviews and
   let approvedVersion: number | null = null;
   let ready = false;
   let loads = 0;
+  let preparationChecks = 0;
+  let formChecks = 0;
+  let letterStatusReads = 0;
   let paid = 0;
   let created = false;
+  let coverLetter: {
+    id: string;
+    revision: number;
+    text: string;
+    approvedAt: string | null;
+    model: string;
+    generationStatus: 'QUEUED' | 'RUNNING' | 'COMPLETED' | 'FAILED' | null;
+    generationRunId: string | null;
+    generationError: string | null;
+    proposal: {
+      segments: {
+        text: string;
+        citations: { factId: string; quote: string }[];
+      }[];
+      warnings: string[];
+      gaps: string[];
+    };
+    snapshot: {
+      facts: { id: string; label: string; source: string; text: string }[];
+    };
+  } | null = null;
+  let letterCalls = 0;
+  let generationChecks = 0;
   const events: Array<{
     id: string;
     actor: string;
@@ -133,7 +160,7 @@ test('application workspace preserves drafts, prepares with consent, reviews and
   let formReads = 0;
   let formInspectCalls = 0;
   let formSaveCalls = 0;
-  let inspectionState: 'QUEUED' | 'COMPLETED' | null = null;
+  let inspectionState: 'QUEUED' | 'RUNNING' | 'COMPLETED' | null = null;
   const fieldId = 'a'.repeat(64);
   const authId = 'b'.repeat(64),
     visaId = 'c'.repeat(64),
@@ -358,9 +385,29 @@ test('application workspace preserves drafts, prepares with consent, reviews and
         { id: 'q1', question: 'Why this role?', approved: ready },
       ],
       warnings: [],
-      blockers: ready ? [] : ['Approve the current tailored resume.'],
-      inputHash: ready ? 'reviewed-hash' : null,
-      snapshot: ready ? snapshot : null,
+      coverLetter: {
+        draft: coverLetter,
+        current: !!coverLetter,
+        approved: !!coverLetter?.approvedAt,
+      },
+      blockers: !ready
+        ? ['Approve the current tailored resume.']
+        : coverLetter && !coverLetter.approvedAt
+          ? ['Approve or remove the cover letter.']
+          : [],
+      inputHash:
+        ready && (!coverLetter || coverLetter.approvedAt)
+          ? 'reviewed-hash'
+          : null,
+      snapshot:
+        ready && (!coverLetter || coverLetter.approvedAt)
+          ? {
+              ...snapshot,
+              ...(coverLetter?.approvedAt
+                ? { coverLetter: { text: coverLetter.text } }
+                : {}),
+            }
+          : null,
     },
     tasks: [
       'eligibility',
@@ -467,13 +514,22 @@ test('application workspace preserves drafts, prepares with consent, reviews and
         json: { questions: records, ready: true, issue: null },
       });
     }
+    if (path === '/api/applications/app1/form/status') {
+      expect(method).toBe('GET');
+      formChecks++;
+      if (inspectionState === 'QUEUED') inspectionState = 'RUNNING';
+      else if (inspectionState === 'RUNNING') {
+        inspectionState = 'COMPLETED';
+        formRevision++;
+      }
+      return route.fulfill({
+        json: { runId: 'form-run', status: inspectionState, error: null },
+      });
+    }
     if (path === '/api/applications/app1/form') {
       if (method === 'GET') {
         formReads++;
-        if (inspectionState === 'QUEUED') {
-          inspectionState = 'COMPLETED';
-          formRevision++;
-        }
+        expect(['QUEUED', 'RUNNING']).not.toContain(inspectionState);
       } else {
         const payload = route.request().postDataJSON();
         if (payload.action === 'inspect') {
@@ -514,14 +570,145 @@ test('application workspace preserves drafts, prepares with consent, reviews and
       }
       return route.fulfill({ json: formDetail() });
     }
+    if (path === '/api/applications/app1/cover-letter') {
+      const action = route.request().postDataJSON();
+      if (action.action === 'generate' || action.action === 'retry') {
+        expect(action.acknowledge).toBe(true);
+        if (action.action === 'retry') {
+          expect(action.draftId).toBe(coverLetter?.id);
+          expect(action.revision).toBe(coverLetter?.revision);
+        }
+        letterCalls++;
+        generationChecks = 0;
+        coverLetter = {
+          id: 'letter1',
+          revision: (coverLetter?.revision ?? -1) + 1,
+          text: '',
+          approvedAt: null,
+          model: 'test-model',
+          generationStatus: 'QUEUED',
+          generationRunId: 'letter-run-' + letterCalls,
+          generationError: null,
+          proposal: {
+            segments: [],
+            warnings: [],
+            gaps: [],
+          },
+          snapshot: {
+            facts: [
+              {
+                id: 'fact1',
+                label: 'Career fact',
+                source: 'WorkExperience',
+                text: 'Built React products.',
+              },
+            ],
+          },
+        };
+      } else if (coverLetter) {
+        expect(action.draftId).toBe(coverLetter.id);
+        expect(action.revision).toBe(coverLetter.revision);
+        if (action.action === 'discard') coverLetter = null;
+        else {
+          if (action.action === 'approve')
+            expect(action.acknowledge).toBe(true);
+          coverLetter = {
+            ...coverLetter,
+            revision: coverLetter.revision + 1,
+            approvedAt: action.action === 'approve' ? time : null,
+            text: action.text ?? coverLetter.text,
+          };
+        }
+      }
+      return route.fulfill({
+        status:
+          action.action === 'generate' || action.action === 'retry' ? 202 : 200,
+        json: detail(),
+      });
+    }
+    if (path === '/api/applications/app1/cover-letter/status') {
+      expect(method).toBe('GET');
+      letterStatusReads++;
+      // One temporary failure must not require another AI generation.
+      if (letterStatusReads === 1)
+        return route.fulfill({
+          status: 503,
+          json: { error: 'Temporary network issue' },
+        });
+      if (
+        coverLetter &&
+        ['QUEUED', 'RUNNING'].includes(coverLetter.generationStatus ?? '')
+      ) {
+        generationChecks++;
+        if (generationChecks === 1) {
+          coverLetter.generationStatus = 'RUNNING';
+        } else {
+          const success = letterCalls === 2;
+          coverLetter = {
+            ...coverLetter,
+            generationStatus: success ? 'COMPLETED' : 'FAILED',
+            generationError: success
+              ? null
+              : 'No generated paragraphs passed evidence validation.',
+            revision: coverLetter.revision + 1,
+            text: success
+              ? 'Dear Hiring Team,\n\nI built React products.\n\nSincerely,\nExample Candidate'
+              : '',
+            proposal: {
+              segments: success
+                ? [
+                    {
+                      text: 'I built React products.',
+                      citations: [
+                        { factId: 'fact1', quote: 'Built React products.' },
+                      ],
+                    },
+                  ]
+                : [],
+              warnings: [
+                'Paragraph 2 omitted: A numeric claim was not present in the cited evidence.',
+              ],
+              gaps: [],
+            },
+          };
+        }
+      }
+      return route.fulfill({
+        json: {
+          runId: coverLetter?.generationRunId ?? null,
+          status: coverLetter?.generationStatus ?? null,
+          error: coverLetter?.generationError ?? null,
+        },
+      });
+    }
+    if (path === '/api/applications/app1/preparation/status') {
+      expect(method).toBe('GET');
+      preparationChecks++;
+      if (preparationChecks === 2) {
+        activeRunId = null;
+        state = 'READY_FOR_REVIEW';
+        ready = true;
+      }
+      return route.fulfill({
+        json: {
+          runId: 'run1',
+          status: activeRunId ? 'RUNNING' : 'COMPLETED',
+          error: null,
+          tasks: detail().tasks.map(({ key, status, message }) => ({
+            key,
+            status,
+            message: status === 'RUNNING' ? 'Checking eligibility…' : message,
+          })),
+        },
+      });
+    }
     if (path === '/api/applications/app1') {
       if (method === 'GET') {
         loads++;
-        if (activeRunId) {
-          activeRunId = null;
-          state = 'READY_FOR_REVIEW';
-          ready = true;
-        }
+        expect(activeRunId).toBeNull();
+        expect(['QUEUED', 'RUNNING']).not.toContain(
+          coverLetter?.generationStatus
+        );
       } else {
         const action = route.request().postDataJSON();
         if (action.action === 'update')
@@ -567,7 +754,7 @@ test('application workspace preserves drafts, prepares with consent, reviews and
     if (path === '/api/applications/app1/package')
       return route.fulfill({
         json: {
-          record: { version: 1, snapshot },
+          record: { version: 1, snapshot: detail().review.snapshot },
           current: true,
           historical: false,
         },
@@ -605,7 +792,7 @@ test('application workspace preserves drafts, prepares with consent, reviews and
   await page
     .getByRole('button', { name: 'Prepare application', exact: true })
     .click();
-  await expect(page).toHaveURL(/\/applications\/app1$/);
+  await expect(page).toHaveURL(/\/applications\/app1$/, { timeout: 20_000 });
   await expect(page.getByRole('heading', { name: job.title })).toBeVisible();
   await expect(page.locator('.job-salary')).toHaveText(salary);
   // The same job disclosure preserves its expanded state across both routes.
@@ -645,12 +832,19 @@ test('application workspace preserves drafts, prepares with consent, reviews and
   await expect(inspectDialog).not.toBeVisible();
   expect(formInspectCalls).toBe(0);
   await form.getByRole('button', { name: 'Inspect application form' }).click();
+  const formReadsBeforeInspect = formReads;
   await inspectDialog
     .getByRole('button', { name: 'Inspect form', exact: true })
     .click();
+  await expect(
+    form.getByText('Inspection running.', { exact: true })
+  ).toBeVisible();
+  expect(formReads).toBe(formReadsBeforeInspect);
   await expect(form.getByText('Completed', { exact: true })).toBeVisible({
     timeout: 10000,
   });
+  expect(formChecks).toBe(2);
+  expect(formReads).toBe(formReadsBeforeInspect + 1);
   await expect(form.getByText('Phone number *')).toBeVisible();
   await form.getByLabel('Mapping for Phone number').selectOption('manual');
   await form.getByLabel('Value for Phone number').fill('312-555-0100');
@@ -781,14 +975,148 @@ test('application workspace preserves drafts, prepares with consent, reviews and
     .getByLabel('Generate missing evidence-grounded drafts using AI')
     .check();
   await expect(prepare).toBeEnabled();
+  const loadsBeforePrepare = loads;
   await prepare.click();
   await expect(
     page.getByText('Worker processing', { exact: true })
   ).toBeVisible();
+  await expect(
+    page.getByText('Checking eligibility…', { exact: true })
+  ).toBeVisible();
+  expect(loads).toBe(loadsBeforePrepare);
   await expect(page.getByText('Ready for review', { exact: true })).toBeVisible(
     { timeout: 10000 }
   );
+  expect(preparationChecks).toBe(2);
+  expect(loads).toBe(loadsBeforePrepare + 1);
   expect(paid).toBe(1);
+  // Cover letter preparation is explicit and saved like other materials.
+  await page.getByText('Cover letter', { exact: true }).click();
+  await page
+    .getByRole('button', { name: 'Generate cover letter (AI)' })
+    .click();
+  const letterDialog = page.getByRole('dialog', {
+    name: 'Generate cover letter?',
+  });
+  await expect(letterDialog).toBeVisible();
+  await letterDialog.getByRole('button', { name: 'Cancel' }).click();
+  expect(letterCalls).toBe(0);
+  await page
+    .getByRole('button', { name: 'Generate cover letter (AI)' })
+    .click();
+  const loadsBeforeLetter = loads;
+  await letterDialog.getByRole('button', { name: 'Generate draft' }).click();
+  await expect(
+    page.getByText('Waiting for the worker…', { exact: true })
+  ).toBeVisible();
+  await expect(
+    page.getByText(
+      /Could not refresh cover letter progress:.*Temporary network issue/
+    )
+  ).toBeVisible();
+  await expect(
+    page.getByText('Generating cover letter…', { exact: true })
+  ).toBeVisible();
+  expect(loads).toBe(loadsBeforeLetter);
+  await expect(
+    page.getByText('No cover letter was generated.', { exact: true })
+  ).toBeVisible({ timeout: 15000 });
+  expect(letterStatusReads).toBe(3);
+  expect(loads).toBe(loadsBeforeLetter + 1);
+  expect(letterCalls).toBe(1);
+  const retry = page.getByRole('button', { name: 'Retry generation (AI)' });
+  await retry.click();
+  const retryDialog = page.getByRole('dialog', {
+    name: 'Retry cover letter generation?',
+  });
+  await retryDialog.getByRole('button', { name: 'Cancel' }).click();
+  expect(letterCalls).toBe(1);
+  await retry.click();
+  const loadsBeforeRetry = loads;
+  await retryDialog.getByRole('button', { name: 'Generate draft' }).click();
+  await expect(
+    page.getByText('Generating cover letter…', { exact: true })
+  ).toBeVisible();
+  expect(loads).toBe(loadsBeforeRetry);
+  await page
+    .getByRole('navigation')
+    .getByRole('link', { name: 'Applications' })
+    .click();
+  await expect(
+    page.getByRole('link', { name: 'Open workspace' })
+  ).toBeVisible();
+  const beforeAway = letterStatusReads;
+  await page.waitForTimeout(2800);
+  expect(letterStatusReads).toBe(beforeAway);
+  expect(loads).toBe(loadsBeforeRetry);
+  await page.getByRole('link', { name: 'Open workspace' }).click();
+  const letterText = page.getByLabel('Cover letter text');
+  await expect(letterText).toHaveValue(/I built React products/, {
+    timeout: 10000,
+  });
+  await expect(
+    page.getByText(/Some generated paragraphs were omitted/)
+  ).toBeVisible();
+  expect(letterCalls).toBe(2);
+  expect(letterStatusReads).toBe(5);
+  expect(loads).toBe(loadsBeforeRetry + 1);
+  await expect(
+    page.getByRole('button', { name: 'Approve cover letter', exact: true })
+  ).toBeDisabled();
+  await expect(
+    page.getByText('Approve or remove the cover letter.', { exact: true })
+  ).toBeVisible();
+  await page
+    .getByText('Generation evidence and warnings', { exact: true })
+    .click();
+  await expect(
+    page.getByText('Career fact — Built React products.', { exact: false })
+  ).toBeVisible();
+  await letterText.fill(
+    'Dear Hiring Team,\n\nI delivered customer-facing React products.\n\nSincerely,\nExample Candidate'
+  );
+  await page
+    .getByRole('navigation')
+    .getByRole('link', { name: 'Applications' })
+    .click();
+  await page.getByRole('link', { name: 'Open workspace' }).click();
+  await expect(letterText).toHaveValue(/customer-facing React products/);
+  await page.getByRole('button', { name: 'Save cover letter' }).click();
+  await expect(
+    page.getByRole('button', { name: 'Save cover letter' })
+  ).toBeDisabled();
+  await page
+    .getByLabel(
+      'I reviewed this exact letter and confirm all claims are accurate.'
+    )
+    .check();
+  await page
+    .getByRole('button', { name: 'Approve cover letter', exact: true })
+    .click();
+  await expect(
+    page.getByRole('heading', { name: 'Approved cover letter', exact: true })
+  ).toBeVisible();
+  const letterDownload = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Download .txt' }).click();
+  expect((await letterDownload).suggestedFilename()).toBe(
+    'cover-letter-Example Labs-Senior Software Engineer.txt'
+  );
+  await page.getByRole('button', { name: 'Reopen cover letter' }).click();
+  await expect(
+    page.getByText('Approve or remove the cover letter.', { exact: true })
+  ).toBeVisible();
+  await page
+    .getByLabel(
+      'I reviewed this exact letter and confirm all claims are accurate.'
+    )
+    .check();
+  await page
+    .getByRole('button', { name: 'Approve cover letter', exact: true })
+    .click();
+  await expect(
+    page.getByRole('heading', { name: 'Approved cover letter', exact: true })
+  ).toBeVisible();
+  expect(letterCalls).toBe(2);
   const approve = page.getByRole('button', {
     name: 'Approve application package',
   });
@@ -798,7 +1126,7 @@ test('application workspace preserves drafts, prepares with consent, reviews and
   ).toBeVisible();
   await page
     .getByLabel(
-      'I reviewed the current resume, answers, job details and warnings and approve this exact package.'
+      'I reviewed the current resume, cover letter, answers, job details and warnings and approve this exact package.'
     )
     .check();
   await approve.click();

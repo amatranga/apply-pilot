@@ -350,6 +350,7 @@ model Application {
   packages ApplicationPackage[]
   events ApplicationEvent[]
   formInspection ApplicationFormInspection?
+  coverLetter ApplicationCoverLetter?
   @@unique([profileId, jobPostingId])
   @@index([profileId, status, updatedAt])
 }
@@ -412,5 +413,34 @@ model ApplicationFormInspection {
   inspectedAt DateTime?
   completedAt DateTime?
   error String?
+  updatedAt DateTime @updatedAt
+}
+
+
+enum CoverLetterGenerationStatus {
+  QUEUED
+  RUNNING
+  COMPLETED
+  FAILED
+}
+
+model ApplicationCoverLetter {
+  id String @id @default(cuid())
+  applicationId String @unique
+  application Application @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  inputHash String
+  generatorVersion String
+  model String?
+  snapshot Json
+  proposal Json?
+  text String @default("")
+  revision Int @default(0)
+  approvedAt DateTime?
+  usage Json?
+  durationMs Int?
+  generationStatus CoverLetterGenerationStatus?
+  generationRunId String?
+  generationError String?
+  createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 }

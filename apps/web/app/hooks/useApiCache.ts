@@ -25,7 +25,10 @@ export function useApiCache() {
   const { mutate } = useSWRConfig();
 
   async function request<T>(url: string, init: RequestInit = {}): Promise<T> {
-    signal.throwIfAborted();
+    const requestSignal = init.signal
+      ? AbortSignal.any([signal, init.signal])
+      : signal;
+    requestSignal.throwIfAborted();
     if (!token) throw new Error('Enter the API token first.');
     const headers = new Headers(init.headers);
     headers.set('Authorization', `Bearer ${token}`);
@@ -35,10 +38,10 @@ export function useApiCache() {
       ...init,
       headers,
       cache: 'no-store',
-      signal,
+      signal: requestSignal,
     });
     const text = await res.text();
-    signal.throwIfAborted();
+    requestSignal.throwIfAborted();
     let data;
     try {
       data = JSON.parse(text);
